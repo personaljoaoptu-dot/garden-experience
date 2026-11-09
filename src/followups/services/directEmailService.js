@@ -1,4 +1,4 @@
-﻿import { supabase } from '../../core/supabase/client.js';
+import { supabase } from '../../core/supabase/client.js';
 import { store } from '../../app/app-state/store.js';
 
 const LOCAL_CACHE_KEY = 'garden_org_email_config_v1';
@@ -19,8 +19,12 @@ function setCachedConfig(orgId, config) {
   } catch (_) {}
 }
 
+function resolveOrgId(providedId) {
+  return providedId || store.activeOrgId || store.getActiveOrg()?.id || store.activeOrg?.id || null;
+}
+
 export async function getOrganizationEmailConfig(organizationId) {
-  const orgId = organizationId || store.activeOrgId;
+  const orgId = resolveOrgId(organizationId);
   if (!orgId) return getCachedConfig('default');
 
   if (!supabase || !store.isSupabaseConnected) return getCachedConfig(orgId);
@@ -42,7 +46,7 @@ export async function getOrganizationEmailConfig(organizationId) {
 }
 
 export async function saveOrganizationEmailConfig(configInput = {}) {
-  const orgId = configInput.organization_id || store.activeOrgId;
+  const orgId = resolveOrgId(configInput.organization_id);
   if (!orgId) {
     throw new Error('Organização ativa não identificada.');
   }
@@ -70,6 +74,7 @@ export async function saveOrganizationEmailConfig(configInput = {}) {
       .single();
 
     if (error) {
+      console.error('[directEmailService.saveOrganizationEmailConfig error]:', error);
       throw new Error(error.message || 'Erro ao salvar configuração de e-mail.');
     }
     setCachedConfig(orgId, data);
@@ -94,7 +99,7 @@ export async function sendDirectCustomerEmail({
   organizationId,
   configOverride = null,
 }) {
-  const orgId = organizationId || store.activeOrgId;
+  const orgId = resolveOrgId(organizationId);
   const config = configOverride || (await getOrganizationEmailConfig(orgId)) || {};
 
   const requestBody = {

@@ -897,11 +897,14 @@ function attachDetailHandlers(selectedItem, orgName, unitName) {
   const refreshEmailStatusBanner = async () => {
     const statusTextEl = document.getElementById('emailDirectStatusText');
     const statusBarEl = document.getElementById('emailDirectStatusBar');
+    const toggleBtnEl = document.getElementById('btnToggleEmailConfig');
+    const drawerEl = document.getElementById('emailDirectConfigDrawer');
     const nameInput = document.getElementById('cfgEmailSenderName');
     const emailInput = document.getElementById('cfgEmailSenderAddress');
     const passInput = document.getElementById('cfgEmailSmtpPass');
 
-    const cfg = await getOrganizationEmailConfig(store.activeOrgId);
+    const orgId = store.activeOrgId || store.getActiveOrg()?.id || store.activeOrg?.id;
+    const cfg = await getOrganizationEmailConfig(orgId);
     if (cfg) {
       if (nameInput && cfg.sender_name) nameInput.value = cfg.sender_name;
       if (emailInput && cfg.sender_email) emailInput.value = cfg.sender_email;
@@ -916,9 +919,22 @@ function attachDetailHandlers(selectedItem, orgName, unitName) {
         statusBarEl.style.background = 'rgba(16,185,129,0.08)';
         statusBarEl.style.borderColor = 'rgba(16,185,129,0.28)';
       }
+      if (toggleBtnEl) {
+        toggleBtnEl.innerHTML = '✏️ Alterar Remetente';
+      }
+      if (drawerEl && !drawerEl.dataset.userOpened) {
+        drawerEl.style.display = 'none';
+      }
     } else {
       if (statusTextEl) {
         statusTextEl.innerHTML = `⚡ <strong>Disparo Instantâneo:</strong> Configure seu remetente (1 única vez) para enviar e-mails direto em 1 clique.`;
+      }
+      if (statusBarEl) {
+        statusBarEl.style.background = 'rgba(212,175,55,0.07)';
+        statusBarEl.style.borderColor = 'rgba(212,175,55,0.22)';
+      }
+      if (toggleBtnEl) {
+        toggleBtnEl.innerHTML = '⚙️ Configurar Remetente';
       }
     }
   };
@@ -928,7 +944,13 @@ function attachDetailHandlers(selectedItem, orgName, unitName) {
   document.getElementById('btnToggleEmailConfig')?.addEventListener('click', () => {
     const drawer = document.getElementById('emailDirectConfigDrawer');
     if (!drawer) return;
-    drawer.style.display = drawer.style.display === 'none' ? 'block' : 'none';
+    const isHidden = drawer.style.display === 'none';
+    drawer.style.display = isHidden ? 'block' : 'none';
+    if (isHidden) {
+      drawer.dataset.userOpened = 'true';
+    } else {
+      delete drawer.dataset.userOpened;
+    }
   });
 
   document.getElementById('btnSaveEmailConfig')?.addEventListener('click', async () => {
@@ -954,17 +976,22 @@ function attachDetailHandlers(selectedItem, orgName, unitName) {
     }
 
     try {
+      const orgId = store.activeOrgId || store.getActiveOrg()?.id || store.activeOrg?.id;
       await saveOrganizationEmailConfig({
-        organization_id: store.activeOrgId,
+        organization_id: orgId,
         sender_name: senderName,
         sender_email: senderEmail,
         smtp_pass: smtpPass,
       });
-      await refreshEmailStatusBanner();
       const drawer = document.getElementById('emailDirectConfigDrawer');
-      if (drawer) drawer.style.display = 'none';
-      showToast('✅ Remetente configurado! Agora seus e-mails serão disparados automaticamente em 1 clique.', 'success');
+      if (drawer) {
+        delete drawer.dataset.userOpened;
+        drawer.style.display = 'none';
+      }
+      await refreshEmailStatusBanner();
+      showToast('✅ Remetente configurado e salvo com sucesso! Agora seus e-mails são disparados automaticamente em 1 clique.', 'success');
     } catch (err) {
+      console.error('[SaveEmailConfig Error]:', err);
       showToast(`⚠️ ${err.message || 'Erro ao salvar configuração.'}`, 'error');
     } finally {
       if (saveBtn) {
@@ -996,10 +1023,11 @@ function attachDetailHandlers(selectedItem, orgName, unitName) {
     const drawerPass = document.getElementById('cfgEmailSmtpPass')?.value.replace(/\s+/g, '') || '';
     const drawerName = document.getElementById('cfgEmailSenderName')?.value.trim() || orgName || 'Garden Experience';
 
-    let cfg = await getOrganizationEmailConfig(store.activeOrgId);
+    const orgId = store.activeOrgId || store.getActiveOrg()?.id || store.activeOrg?.id;
+    let cfg = await getOrganizationEmailConfig(orgId);
     if (!isDirectEmailConfigured(cfg) && drawerEmail && drawerPass.length >= 8) {
       cfg = await saveOrganizationEmailConfig({
-        organization_id: store.activeOrgId,
+        organization_id: orgId,
         sender_name: drawerName,
         sender_email: drawerEmail,
         smtp_pass: drawerPass,
@@ -1031,7 +1059,7 @@ function attachDetailHandlers(selectedItem, orgName, unitName) {
         studentName: selectedItem.student || 'Cliente',
         subject,
         message: body,
-        organizationId: store.activeOrgId,
+        organizationId: orgId,
         configOverride: cfg,
       });
 
