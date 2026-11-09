@@ -10,9 +10,9 @@ describe('Detractor Mandatory Comment Suite (0 to 6 NPS & Touchpoints)', () => {
         token: 'test-token',
         npsScore: score,
         comment: '',
-        student: 'Aluno Teste',
-        email: 'aluno@teste.com',
-        phone: '11999999999'
+        student: 'Maria Silva',
+        email: 'maria.silva@gmail.com',
+        phone: '(11) 98765-4321'
       });
 
       assert.strictEqual(res.success, false, `Score ${score} without comment should fail`);
@@ -25,9 +25,9 @@ describe('Detractor Mandatory Comment Suite (0 to 6 NPS & Touchpoints)', () => {
       token: 'test-token',
       npsScore: 5,
       comment: '    ',
-      student: 'Aluno Teste',
-      email: 'aluno@teste.com',
-      phone: '11999999999'
+      student: 'Maria Silva',
+      email: 'maria.silva@gmail.com',
+      phone: '(11) 98765-4321'
     });
 
     assert.strictEqual(res.success, false);
@@ -40,9 +40,9 @@ describe('Detractor Mandatory Comment Suite (0 to 6 NPS & Touchpoints)', () => {
         token: 'test-token',
         npsScore: 10,
         comment: 'Gostei muito',
-        student: 'Aluno Teste',
-        email: 'aluno@teste.com',
-        phone: '11999999999',
+        student: 'Maria Silva',
+        email: 'maria.silva@gmail.com',
+        phone: '(11) 98765-4321',
         touchpointRatings: { 'tp-cleanliness': tpScore },
         touchpointObservations: { 'tp-cleanliness': '' }
       });
@@ -57,9 +57,9 @@ describe('Detractor Mandatory Comment Suite (0 to 6 NPS & Touchpoints)', () => {
       token: 'test-token',
       npsScore: 9,
       comment: '',
-      student: 'Aluno Teste',
-      email: 'aluno@teste.com',
-      phone: '11999999999',
+      student: 'Maria Silva',
+      email: 'maria.silva@gmail.com',
+      phone: '(11) 98765-4321',
       touchpointRatings: { 'tp-cleanliness': 4 },
       touchpointObservations: { 'tp-cleanliness': 'Banheiro estava molhado' }
     });
@@ -74,9 +74,9 @@ describe('Detractor Mandatory Comment Suite (0 to 6 NPS & Touchpoints)', () => {
         token: 'test-token',
         npsScore: score,
         comment: '',
-        student: 'Aluno Teste',
-        email: 'aluno@teste.com',
-        phone: '11999999999',
+        student: 'Maria Silva',
+        email: 'maria.silva@gmail.com',
+        phone: '(11) 98765-4321',
         touchpointRatings: { 'tp-equip': 8 },
         touchpointObservations: {}
       });

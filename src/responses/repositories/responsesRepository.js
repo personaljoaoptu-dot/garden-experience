@@ -1,10 +1,26 @@
 import { supabase } from '../../core/supabase/client.js';
+import { validateFullName, validateEmail, validateBrazilianPhone } from '../../core/utils/validators.js';
 
 export const responsesRepository = {
   async submitPublicResponse({ token, unitCode, origin, npsScore, comment, student, email, phone, touchpointRatings, touchpointObservations, consentAccepted }) {
     const cleanToken = token ? String(token).trim() : '';
     if (!cleanToken) {
       return { success: false, error: 'Token da pesquisa é obrigatório.' };
+    }
+
+    if (origin !== 'kiosk' && origin !== 'tablet') {
+      if (student) {
+        const nameVal = validateFullName(student);
+        if (!nameVal.valid) return { success: false, error: nameVal.error };
+      }
+      if (email) {
+        const emailVal = validateEmail(email);
+        if (!emailVal.valid) return { success: false, error: emailVal.error };
+      }
+      if (phone) {
+        const phoneVal = validateBrazilianPhone(phone);
+        if (!phoneVal.valid) return { success: false, error: phoneVal.error };
+      }
     }
 
     // Detractor comment validation (0 to 6 is detractor)

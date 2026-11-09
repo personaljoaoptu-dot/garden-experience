@@ -14,6 +14,7 @@ import { syncStoreWithSupabase } from '../../core/services/dataSyncService.js';
 import { showToast } from '../../shared/feedback/toast.js';
 import { updateDashboard } from '../../dashboard/components/dashboardView.js';
 import { escapeHtml } from '../../core/utils/sanitizer.js';
+import { validateFullName, validateEmail, validateBrazilianPhone } from '../../core/utils/validators.js';
 
 let activeTokenData = null;
 let selectedTouchpointRatings = {};
@@ -490,8 +491,9 @@ export async function setupSurveyForm() {
       const emailInput = document.getElementById('inputStudentEmail');
       const phoneInput = document.getElementById('inputStudentPhone');
 
-      if (!rawStudentName) {
-        showToast('⚠️ Por favor, informe seu Nome Completo para enviar a avaliação.', 'warning');
+      const nameValidation = validateFullName(rawStudentName);
+      if (!nameValidation.valid) {
+        showToast(`⚠️ ${nameValidation.error}`, 'warning');
         if (nameInput) {
           nameInput.style.borderColor = '#ef4444';
           nameInput.focus();
@@ -499,8 +501,9 @@ export async function setupSurveyForm() {
         return;
       }
 
-      if (!email) {
-        showToast('⚠️ Por favor, informe seu E-mail para enviar a avaliação.', 'warning');
+      const emailValidation = validateEmail(email);
+      if (!emailValidation.valid) {
+        showToast(`⚠️ ${emailValidation.error}`, 'warning');
         if (emailInput) {
           emailInput.style.borderColor = '#ef4444';
           emailInput.focus();
@@ -508,28 +511,9 @@ export async function setupSurveyForm() {
         return;
       }
 
-      const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-      if (!emailRegex.test(email)) {
-        showToast('⚠️ Por favor, informe um E-mail válido (ex: seuemail@exemplo.com).', 'warning');
-        if (emailInput) {
-          emailInput.style.borderColor = '#ef4444';
-          emailInput.focus();
-        }
-        return;
-      }
-
-      if (!phone) {
-        showToast('⚠️ Por favor, informe seu WhatsApp / Telefone com DDD.', 'warning');
-        if (phoneInput) {
-          phoneInput.style.borderColor = '#ef4444';
-          phoneInput.focus();
-        }
-        return;
-      }
-
-      const phoneDigits = phone.replace(/\D/g, '');
-      if (phoneDigits.length < 10) {
-        showToast('⚠️ Por favor, informe um WhatsApp / Telefone válido com DDD (mínimo 10 dígitos).', 'warning');
+      const phoneValidation = validateBrazilianPhone(phone);
+      if (!phoneValidation.valid) {
+        showToast(`⚠️ ${phoneValidation.error}`, 'warning');
         if (phoneInput) {
           phoneInput.style.borderColor = '#ef4444';
           phoneInput.focus();
