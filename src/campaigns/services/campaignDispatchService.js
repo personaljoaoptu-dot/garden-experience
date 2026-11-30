@@ -163,16 +163,14 @@ export const campaignDispatchService = {
       }
     }
 
-    const cleanStudentName = (item.student_name || '').trim();
-    const cleanStudentEmail = (item.student_email || '').trim();
-    const cleanStudentPhone = (item.student_phone || '').trim();
+    const studentFirstName = (item.student_name || '').trim().split(' ')[0] || 'Aluno(a)';
 
-    // Clean URL params (encoded cleanly once as part of the overall message URI)
-    const surveyUrl = `${baseUrl}/?token=${effectiveToken}&nome=${cleanStudentName}&email=${cleanStudentEmail}&telefone=${cleanStudentPhone}&utm_source=whatsapp`;
+    // Clean, short survey URL using recipient tracking ID (no ugly spaces or long parameters)
+    const surveyUrl = `${baseUrl}/?token=${effectiveToken}&q=${item.id}`;
 
-    const studentFirstName = cleanStudentName.split(' ')[0] || cleanStudentName;
     let cleanUnitName = (item.unit_name || '')
       .replace(/garden\s*gold/gi, '')
+      .replace(/unidade\s*\d*/gi, '')
       .replace(/^[\s—–-]+/, '')
       .replace(/[()]/g, '')
       .trim();
@@ -364,8 +362,8 @@ export const campaignDispatchService = {
       }
     }
 
-    // 2. Generate personalized survey link
-    const surveyUrl = `${ctx.baseUrl}/?token=${encodeURIComponent(effectiveToken)}&nome=${encodeURIComponent(item.student_name)}&email=${encodeURIComponent(item.student_email)}&telefone=${encodeURIComponent(item.student_phone || '')}&utm_source=email_campaign&utm_campaign=${encodeURIComponent(ctx.campaign.name || 'campanha')}`;
+    // 2. Generate personalized clean survey link using recipient ID
+    const surveyUrl = `${ctx.baseUrl}/?token=${encodeURIComponent(effectiveToken)}&q=${item.id}`;
 
     // 3. Format placeholders
     const studentFirstName = item.student_name.split(' ')[0] || item.student_name;

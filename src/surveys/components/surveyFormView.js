@@ -121,7 +121,17 @@ export async function setupSurveyForm() {
     });
   }
 
-  // 1. Validate mandatory ?token= parameter from URL
+  // 1. Resolve or validate mandatory token (supports ?token= or resolving from ?q= / ?qid=)
+  const initialQueueId = urlParams.get('q') || urlParams.get('qid');
+  if ((!tokenFromUrl || !tokenFromUrl.trim()) && initialQueueId && supabase) {
+    try {
+      const { data: qInfo } = await supabase.rpc('get_survey_recipient_info', { p_queue_id: initialQueueId });
+      if (qInfo?.token) {
+        tokenFromUrl = qInfo.token;
+      }
+    } catch (_) {}
+  }
+
   if (!tokenFromUrl || !tokenFromUrl.trim()) {
     if (loadingCard) loadingCard.style.display = 'none';
     if (formCard) formCard.style.display = 'none';
@@ -466,11 +476,40 @@ export async function setupSurveyForm() {
     if (commentEl && savedDraft.comment) commentEl.value = savedDraft.comment;
   }
 
-  // Prefill from campaign URL params (?nome=...&email=...&telefone=...) on first access or if empty
   const nameEl = document.getElementById('inputStudentName');
   const emailEl = document.getElementById('inputStudentEmail');
   const phoneEl = document.getElementById('inputStudentPhone');
 
+  // Check ?q= / ?qid= parameter from campaign dispatch (clean short links)
+  const queueId = urlParams.get('q') || urlParams.get('qid');
+  if (queueId && supabase) {
+    try {
+      const { data: recInfo } = await supabase.rpc('get_survey_recipient_info', { p_queue_id: queueId });
+      if (recInfo) {
+        if (recInfo.name && nameEl && (!nameEl.value || !nameEl.value.trim())) {
+          nameEl.value = recInfo.name;
+        }
+        if (recInfo.email && emailEl && (!emailEl.value || !emailEl.value.trim())) {
+          emailEl.value = recInfo.email;
+        }
+        if (recInfo.phone && phoneEl && (!phoneEl.value || !phoneEl.value.trim())) {
+          const v = String(recInfo.phone).replace(/\D/g, '').slice(0, 11);
+          if (v.length > 10) {
+            phoneEl.value = v.replace(/^(\d{2})(\d{5})(\d{4})$/, '($1) $2-$3');
+          } else if (v.length > 5) {
+            phoneEl.value = v.replace(/^(\d{2})(\d{4})(\d{0,4})$/, '($1) $2-$3');
+          } else {
+            phoneEl.value = recInfo.phone;
+          }
+        }
+        saveSurveyDraft(tokenFromUrl);
+      }
+    } catch (err) {
+      console.warn('[recipientInfo RPC warning]:', err);
+    }
+  }
+
+  // Prefill from campaign URL params (?nome=...&email=...&telefone=...) as fallback
   const prefilledName = urlParams.get('nome') || urlParams.get('name');
   const prefilledEmail = urlParams.get('email');
   const prefilledPhone = urlParams.get('telefone') || urlParams.get('phone');

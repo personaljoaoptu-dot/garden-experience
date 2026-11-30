@@ -54,7 +54,7 @@ export function bootstrapApp() {
       const viewParam = urlParams.get('view') || window.location.hash.replace('#', '');
       const pathname = typeof window !== 'undefined' ? (window.location.pathname || '') : '';
       const pathMatch = pathname.match(/^\/(?:p|avaliar)\/([^/?#]+)/i);
-      const isPublicSurveyRoute = viewParam === 'public_survey' || Boolean(urlParams.get('token')) || Boolean(pathMatch);
+      const isPublicSurveyRoute = viewParam === 'public_survey' || Boolean(urlParams.get('token')) || Boolean(pathMatch) || Boolean(urlParams.get('q')) || Boolean(urlParams.get('qid'));
 
       // Never wipe or re-render the public survey page when browser tab regains focus
       if (isPublicSurveyRoute) {
@@ -108,7 +108,7 @@ export function renderAuthOrMainShell() {
   const pathMatch = pathname.match(/^\/(?:p|avaliar)\/([^/?#]+)/i);
 
   // 1. PUBLIC ROUTES (Standalone Public Experience - No Admin Shell / No Admin Auth Required)
-  if (viewParam === 'public_survey' || urlParams.get('token') || pathMatch) {
+  if (viewParam === 'public_survey' || urlParams.get('token') || urlParams.get('q') || urlParams.get('qid') || pathMatch) {
     appRoot.innerHTML = renderPublicSurveyPage();
     setupSurveyForm();
     return;
