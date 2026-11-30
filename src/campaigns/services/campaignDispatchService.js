@@ -107,6 +107,110 @@ export const campaignDispatchService = {
   },
 
   /**
+   * Dispatches survey via WhatsApp directly for a single student
+   * Generates customized link, opens WhatsApp Web/App, and updates queue status
+   */
+  async dispatchWhatsAppItem({ queueItemId, organizationId, overridePhone = null }) {
+    if (!queueItemId) {
+      throw new Error('ID do aluno não informado.');
+    }
+
+    const { data: item, error } = await supabase
+      .from('campaign_queue')
+      .select('*')
+      .eq('id', queueItemId)
+      .single();
+
+    if (error || !item) {
+      throw new Error('Registro do aluno não encontrado.');
+    }
+
+    const orgId = organizationId || item.organization_id || store.activeOrgId || store.getActiveOrg()?.id;
+    const orgName = store.getActiveOrg()?.name || 'Garden Gold';
+    const baseUrl = typeof window !== 'undefined' ? window.location.origin : 'https://garden-experience-green.vercel.app';
+
+    // Fetch active survey tokens
+    const { data: surveyLinks } = await supabase
+      .from('survey_links')
+      .select('token, unit_id, is_active, units(id, name, code)')
+      .eq('is_active', true);
+
+    const tokenMapByUnitId = {};
+    const tokenMapByUnitName = {};
+    let defaultToken = store.currentSurveyToken || 'generic';
+
+    (surveyLinks || []).forEach(sl => {
+      if (sl.token) {
+        if (!defaultToken || defaultToken === 'generic') defaultToken = sl.token;
+        if (sl.unit_id) tokenMapByUnitId[sl.unit_id] = sl.token;
+        if (sl.units?.name) {
+          const normName = sl.units.name.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+          tokenMapByUnitName[normName] = sl.token;
+        }
+      }
+    });
+
+    let effectiveToken = defaultToken;
+    if (item.unit_id && tokenMapByUnitId[item.unit_id]) {
+      effectiveToken = tokenMapByUnitId[item.unit_id];
+    } else if (item.unit_name) {
+      const norm = item.unit_name.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+      for (const [key, tok] of Object.entries(tokenMapByUnitName)) {
+        if (norm.includes(key) || key.includes(norm)) {
+          effectiveToken = tok;
+          break;
+        }
+      }
+    }
+
+    const surveyUrl = `${baseUrl}/?token=${encodeURIComponent(effectiveToken)}&nome=${encodeURIComponent(item.student_name)}&email=${encodeURIComponent(item.student_email)}&telefone=${encodeURIComponent(item.student_phone || '')}&utm_source=whatsapp_campaign`;
+
+    const studentFirstName = item.student_name.split(' ')[0] || item.student_name;
+    const unitDisplay = item.unit_name || orgName;
+
+    const message = `Olá, ${studentFirstName}! Tudo bem? 😊\n\nAqui é da *${orgName}* (${unitDisplay}).\nGostaríamos muito de saber como está sendo sua experiência conosco!\n\nLeva menos de 1 minuto para responder:\n👉 ${surveyUrl}\n\nSua opinião é fundamental para continuarmos melhorando! 🏋️`;
+
+    let rawPhone = String(overridePhone || item.student_phone || '').replace(/\D/g, '');
+    if (!rawPhone) {
+      throw new Error('Telefone / WhatsApp não cadastrado para este aluno.');
+    }
+    if ((rawPhone.length === 10 || rawPhone.length === 11) && !rawPhone.startsWith('55')) {
+      rawPhone = `55${rawPhone}`;
+    }
+
+    const waUrl = `https://wa.me/${rawPhone}?text=${encodeURIComponent(message)}`;
+    if (typeof window !== 'undefined') {
+      window.open(waUrl, '_blank', 'noopener,noreferrer');
+    }
+
+    // Mark as sent in queue
+    await supabase
+      .from('campaign_queue')
+      .update({
+        status: 'sent',
+        sent_at: new Date().toISOString(),
+        survey_token: effectiveToken,
+        error_message: null,
+        updated_at: new Date().toISOString(),
+      })
+      .eq('id', item.id);
+
+    // Safe comm log
+    try {
+      await communicationRepository.saveCommunicationLog({
+        organization_id: orgId,
+        channel: 'whatsapp',
+        direction: 'outbound',
+        recipient: rawPhone,
+        subject: `Pesquisa NPS via WhatsApp (${unitDisplay})`,
+        body: message,
+      });
+    } catch (_) {}
+
+    return { success: true, waUrl, message, phone: rawPhone, studentName: item.student_name };
+  },
+
+  /**
    * Dispatch a batch of pending emails from the queue
    * Supports: FIFO limit, specific unitFilter, or balancedByUnit (e.g. 10 per unit)
    * @param {Object} options

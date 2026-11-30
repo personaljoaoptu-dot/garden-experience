@@ -246,15 +246,18 @@ export async function renderCampaignsView() {
             </div>
           </div>
 
-          <div style="display:flex; justify-content:flex-end; gap:0.6rem; border-top:1px solid rgba(255,255,255,0.08); padding-top:0.85rem; flex-wrap:wrap;">
+          <div style="display:flex; justify-content:flex-end; gap:0.5rem; border-top:1px solid rgba(255,255,255,0.08); padding-top:0.85rem; flex-wrap:wrap;">
             <button type="button" id="btnCancelSingleModal" class="btn-outline-gold btn-sm" style="padding:0.45rem 0.85rem;">
               Cancelar
             </button>
-            <button type="submit" id="btnSaveSingleStudent" class="btn-outline-gold btn-sm" style="padding:0.45rem 1.1rem; font-weight:700;">
+            <button type="submit" id="btnSaveSingleStudent" class="btn-outline-gold btn-sm" style="padding:0.45rem 0.95rem; font-weight:700;">
               💾 Salvar na Fila
             </button>
-            <button type="button" id="btnSaveAndSendSingleStudent" class="btn-primary-gold btn-sm" style="padding:0.45rem 1.25rem; font-weight:800; box-shadow:0 4px 14px rgba(212,175,55,0.3);">
-              ⚡ Salvar e Enviar Agora
+            <button type="button" id="btnSaveAndSendSingleStudent" class="btn-primary-gold btn-sm" style="padding:0.45rem 1.15rem; font-weight:800; box-shadow:0 4px 14px rgba(212,175,55,0.3);">
+              ✉️ Enviar E-mail
+            </button>
+            <button type="button" id="btnSaveAndSendWhatsAppSingle" class="btn-sm" style="padding:0.45rem 1.15rem; font-weight:800; background:linear-gradient(135deg, #25D366, #128C7E); color:#ffffff; border:none; border-radius:6px; cursor:pointer; box-shadow:0 4px 14px rgba(37,211,102,0.3); display:inline-flex; align-items:center; gap:0.35rem;">
+              💬 Enviar WhatsApp
             </button>
           </div>
         </form>
@@ -614,11 +617,14 @@ function renderQueueRows(items) {
         <td style="padding:0.65rem 0.75rem; font-size:0.78rem; color:var(--text-muted);">${sentDateFormatted}</td>
         <td style="padding:0.65rem 0.75rem; text-align:center; white-space:nowrap;">
           ${item.status === 'pending' ? `
-            <button type="button" class="btn-send-single-item btn-primary-gold btn-sm" data-id="${item.id}" style="padding:0.25rem 0.65rem; font-size:0.75rem; font-weight:700; margin-right:0.4rem;" title="Disparar este e-mail imediatamente">
-              ⚡ Enviar Agora
+            <button type="button" class="btn-send-single-item btn-primary-gold btn-sm" data-id="${item.id}" style="padding:0.25rem 0.55rem; font-size:0.75rem; font-weight:700; margin-right:0.35rem;" title="Disparar este e-mail agora">
+              ✉️ E-mail
             </button>
           ` : ''}
-          <button type="button" class="btn-delete-queue-item" data-id="${item.id}" style="background:none; border:none; color:#f87171; cursor:pointer; font-size:0.85rem; padding:0.2rem 0.4rem;" title="Remover da fila">
+          <button type="button" class="btn-whatsapp-queue-item btn-sm" data-id="${item.id}" style="padding:0.25rem 0.65rem; font-size:0.75rem; font-weight:700; margin-right:0.35rem; background:linear-gradient(135deg, #25D366, #128C7E); color:#ffffff; border:none; border-radius:6px; cursor:pointer; box-shadow:0 2px 8px rgba(37,211,102,0.25); display:inline-flex; align-items:center; gap:0.25rem;" title="Enviar pesquisa para este aluno via WhatsApp">
+            💬 WhatsApp
+          </button>
+          <button type="button" class="btn-delete-queue-item" data-id="${item.id}" style="background:none; border:none; color:#f87171; cursor:pointer; font-size:0.85rem; padding:0.2rem 0.35rem;" title="Remover da fila">
             🗑️
           </button>
         </td>
@@ -769,7 +775,84 @@ function attachCampaignHandlers() {
     } finally {
       if (sendBtn) {
         sendBtn.disabled = false;
-        sendBtn.textContent = '⚡ Salvar e Enviar Agora';
+        sendBtn.textContent = '✉️ Enviar E-mail';
+      }
+    }
+  });
+
+  // Save and Send Single Student via WhatsApp Now
+  document.getElementById('btnSaveAndSendWhatsAppSingle')?.addEventListener('click', async () => {
+    const name = document.getElementById('mSingleName')?.value.trim();
+    const email = document.getElementById('mSingleEmail')?.value.trim();
+    const phone = document.getElementById('mSinglePhone')?.value.trim();
+    const unit = document.getElementById('mSingleUnit')?.value.trim();
+    const evoId = document.getElementById('mSingleEvoId')?.value.trim();
+    const instructor = document.getElementById('mSingleInstructor')?.value.trim();
+    const plan = document.getElementById('mSinglePlan')?.value.trim();
+    const onbDate = document.getElementById('mSingleDate')?.value;
+
+    const nameVal = validateFullName(name);
+    if (!nameVal.valid) {
+      showToast(`⚠️ ${nameVal.error}`, 'warning');
+      document.getElementById('mSingleName')?.focus();
+      return;
+    }
+
+    const emailVal = validateEmail(email);
+    if (!emailVal.valid) {
+      showToast('⚠️ Informe um e-mail válido.', 'warning');
+      document.getElementById('mSingleEmail')?.focus();
+      return;
+    }
+
+    if (!phone || phone.replace(/\D/g, '').length < 10) {
+      showToast('⚠️ Informe um número de WhatsApp com DDD para envio direto.', 'warning');
+      document.getElementById('mSinglePhone')?.focus();
+      return;
+    }
+
+    const waBtn = document.getElementById('btnSaveAndSendWhatsAppSingle');
+    if (waBtn) {
+      waBtn.disabled = true;
+      waBtn.textContent = '⏳ Abrindo...';
+    }
+
+    try {
+      const orgId = store.activeOrgId || store.getActiveOrg()?.id;
+      const created = await campaignsRepository.addSingleStudent({
+        campaignId: activeCampaign?.id,
+        organizationId: orgId,
+        student: {
+          student_name: name,
+          student_email: email,
+          student_phone: phone,
+          unit_name: unit,
+          external_evo_id: evoId,
+          instructor_name: instructor,
+          plan_name: plan,
+          onboarding_date: onbDate,
+          status: 'pending',
+        }
+      });
+
+      if (created?.id) {
+        await campaignDispatchService.dispatchWhatsAppItem({
+          queueItemId: created.id,
+          organizationId: orgId,
+          overridePhone: phone
+        });
+      }
+
+      showToast(`📲 WhatsApp aberto para ${name} com sucesso!`, 'success');
+      if (modalSingle) modalSingle.style.display = 'none';
+      document.getElementById('formAddSingleStudent')?.reset();
+      await renderCampaignsView();
+    } catch (err) {
+      showToast(`⚠️ ${err.message || 'Erro ao enviar WhatsApp.'}`, 'error');
+    } finally {
+      if (waBtn) {
+        waBtn.disabled = false;
+        waBtn.textContent = '💬 Enviar WhatsApp';
       }
     }
   });
@@ -1155,7 +1238,7 @@ function attachCampaignHandlers() {
     filterAndRenderTable();
   });
 
-  // Queue Table Item Handlers (Send Single & Delete)
+  // Queue Table Item Handlers (Send Single, Send WhatsApp & Delete)
   document.getElementById('campQueueTableBody')?.addEventListener('click', async (e) => {
     const sendBtn = e.target.closest('.btn-send-single-item');
     if (sendBtn) {
@@ -1171,7 +1254,37 @@ function attachCampaignHandlers() {
       } catch (err) {
         showToast(`⚠️ ${err.message || 'Erro ao disparar e-mail.'}`, 'error');
         sendBtn.disabled = false;
-        sendBtn.textContent = '⚡ Enviar Agora';
+        sendBtn.textContent = '✉️ E-mail';
+      }
+      return;
+    }
+
+    const waBtn = e.target.closest('.btn-whatsapp-queue-item');
+    if (waBtn) {
+      const itemId = waBtn.getAttribute('data-id');
+      if (!itemId) return;
+      const targetItem = queueItems.find(it => String(it.id) === String(itemId));
+      let currentPhone = targetItem?.student_phone || '';
+      if (!currentPhone || currentPhone.replace(/\D/g, '').length < 10) {
+        currentPhone = prompt(`Informe o WhatsApp de ${targetItem?.student_name || 'Aluno'} (com DDD):`, currentPhone || '');
+        if (!currentPhone) return;
+      }
+
+      waBtn.disabled = true;
+      waBtn.textContent = '⏳ Abrindo...';
+      try {
+        const orgId = store.activeOrgId || store.getActiveOrg()?.id;
+        const res = await campaignDispatchService.dispatchWhatsAppItem({
+          queueItemId: itemId,
+          organizationId: orgId,
+          overridePhone: currentPhone
+        });
+        showToast(`📲 WhatsApp aberto para ${res.studentName || 'aluno'}!`, 'success');
+        await renderCampaignsView();
+      } catch (err) {
+        showToast(`⚠️ ${err.message || 'Erro ao abrir WhatsApp.'}`, 'error');
+        waBtn.disabled = false;
+        waBtn.textContent = '💬 WhatsApp';
       }
       return;
     }
