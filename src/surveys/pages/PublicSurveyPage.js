@@ -114,15 +114,6 @@ export function renderPublicSurveyPage() {
             Sua opinião nos ajuda a evoluir diariamente.
           </p>
 
-          <!-- Dynamic Promoter Action Box (9-10) -->
-          <div id="thankYouPromoterBox" style="display:none; background:rgba(16,185,129,0.08); border:1px solid rgba(16,185,129,0.25); border-radius:12px; padding:1.25rem; margin-bottom:1.5rem;">
-            <div style="font-size:0.95rem; font-weight:700; color:#10b981; margin-bottom:0.35rem;">💚 Você é um Promotor da nossa experiência!</div>
-            <p style="font-size:0.88rem; color:var(--text-muted); margin:0 0 0.85rem 0; line-height:1.45;">Que tal convidar um amigo para treinar e viver essa experiência com você?</p>
-            <button type="button" id="btnSharePromoterWa" class="btn-primary-gold btn-sm" style="background:linear-gradient(135deg, #10b981, #059669); color:#fff; border:none; padding:0.65rem 1.25rem; font-size:0.95rem; font-weight:700; border-radius:8px;">
-              📲 Indicar um Amigo no WhatsApp
-            </button>
-          </div>
-
           <!-- Auto-Reset Kiosk / Totem Countdown Bar (Only visible in Totem mode) -->
           <div id="surveyAutoResetContainer" style="display:none; max-width:360px; margin:0 auto 1.35rem auto; padding:0.85rem 1.15rem; background:rgba(255,255,255,0.03); border:1px solid var(--border-subtle); border-radius:10px;">
             <div style="display:flex; justify-content:space-between; align-items:center; font-size:0.85rem; color:var(--text-muted); margin-bottom:0.5rem;">

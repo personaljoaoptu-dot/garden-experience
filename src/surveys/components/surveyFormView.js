@@ -661,8 +661,6 @@ export async function setupSurveyForm() {
         const tyTitle = document.getElementById('thankYouTitle');
         const tySub = document.getElementById('thankYouSubtitle');
         const tyDetail = document.getElementById('thankYouDetail');
-        const tyPromBox = document.getElementById('thankYouPromoterBox');
-        const btnShareWa = document.getElementById('btnSharePromoterWa');
         const orgDisplayName = orgTitle?.textContent || 'Garden Experience';
 
         if (submittedScore >= 9) {
@@ -670,19 +668,11 @@ export async function setupSurveyForm() {
           if (tyTitle) tyTitle.textContent = 'Que alegria receber sua nota!';
           if (tySub) tySub.textContent = `Ficamos muito felizes em saber que você ama a experiência na ${orgDisplayName}!`;
           if (tyDetail) tyDetail.textContent = 'Nosso time trabalha todos os dias para entregar o melhor ambiente, estrutura e atendimento para você.';
-          if (tyPromBox) tyPromBox.style.display = 'block';
-          if (btnShareWa) {
-            btnShareWa.onclick = () => {
-              const referralText = `Oi! Estou treinando na ${orgDisplayName} e recomendo demais a experiência! 💪✨`;
-              window.open(`https://wa.me/?text=${encodeURIComponent(referralText)}`, '_blank', 'noopener,noreferrer');
-            };
-          }
         } else if (submittedScore >= 7) {
           if (tyIcon) tyIcon.textContent = '🙏';
           if (tyTitle) tyTitle.textContent = 'Muito obrigado pela sua avaliação!';
           if (tySub) tySub.textContent = 'Sua resposta foi registrada com sucesso.';
           if (tyDetail) tyDetail.textContent = 'Vamos analisar suas sugestões com carinho para que sua próxima experiência conosco seja nota 10!';
-          if (tyPromBox) tyPromBox.style.display = 'none';
         } else {
           if (tyIcon) tyIcon.textContent = '🤝';
           if (tyTitle) tyTitle.textContent = 'Agradecemos sua sinceridade';
