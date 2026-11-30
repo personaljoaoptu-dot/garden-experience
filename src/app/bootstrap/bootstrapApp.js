@@ -26,6 +26,7 @@ import { renderReportsSummary } from '../../reports/components/reportsView.js';
 import { setupConfigTabs, renderConfigUnitsTable } from '../../settings/components/settingsView.js';
 import { setupTeamManagement, renderTeamTable, openEditUserModal } from '../../settings/components/teamManagementView.js';
 import { renderStudentEvolutionView } from '../../students/components/studentEvolutionView.js';
+import { renderCampaignsView } from '../../campaigns/components/campaignsView.js';
 import { setupQrCodeGenerator } from '../../qr/components/qrModal.js';
 import { showToast } from '../../shared/feedback/toast.js';
 import { showRealtimeDetractorBanner } from '../../followups/services/detractorAlertService.js';
@@ -159,6 +160,7 @@ function wireMainAppEvents() {
     if (modId === 'mod-cases') renderCasesTable();
     if (modId === 'mod-responses') renderResponsesInbox();
     if (modId === 'mod-student-evolution') renderStudentEvolutionView();
+    if (modId === 'mod-campaigns') renderCampaignsView();
     if (modId === 'mod-devices') renderDevicesTable();
     if (modId === 'mod-reports') renderReportsSummary();
     if (modId === 'mod-config') {

@@ -60,6 +60,7 @@ export function setupSidebarNavigation(onNavigateCallback) {
     'mod-responses': 'Respostas (Central de Atendimento)',
     'mod-cases': 'Acompanhamentos (Detratores)',
     'mod-student-evolution': 'Evolução da Experiência dos Alunos',
+    'mod-campaigns': 'Boas-Vindas & Campanhas',
     'mod-reports': 'Relatórios & CSV',
     'mod-devices': 'Dispositivos',
     'mod-config': 'Configurações'

@@ -464,6 +464,14 @@ export async function setupSurveyForm() {
     if (emailEl && savedDraft.email) emailEl.value = savedDraft.email;
     if (phoneEl && savedDraft.phone) phoneEl.value = savedDraft.phone;
     if (commentEl && savedDraft.comment) commentEl.value = savedDraft.comment;
+
+    // Prefill from campaign URL params if not already set by draft
+    const prefilledName = urlParams.get('nome') || urlParams.get('name');
+    const prefilledEmail = urlParams.get('email');
+    const prefilledPhone = urlParams.get('telefone') || urlParams.get('phone');
+    if (nameEl && !nameEl.value && prefilledName) nameEl.value = decodeURIComponent(prefilledName);
+    if (emailEl && !emailEl.value && prefilledEmail) emailEl.value = decodeURIComponent(prefilledEmail);
+    if (phoneEl && !phoneEl.value && prefilledPhone) phoneEl.value = decodeURIComponent(prefilledPhone);
   }
 
   // 3. Form Submit Handler

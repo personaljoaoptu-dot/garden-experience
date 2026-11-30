@@ -1,0 +1,281 @@
+import { supabase } from '../../core/supabase/client.js';
+import { store } from '../../app/app-state/store.js';
+
+export const campaignsRepository = {
+  /**
+   * Get or create the default onboarding campaign for an organization
+   */
+  async getOrCreateDefaultCampaign(organizationId) {
+    const orgId = organizationId || store.activeOrgId || store.getActiveOrg()?.id;
+    if (!orgId) return null;
+
+    if (!supabase || !store.isSupabaseConnected) {
+      return {
+        id: 'local_camp_default',
+        organization_id: orgId,
+        name: 'Boas-Vindas Garden Gold (Onboarding)',
+        channel: 'email',
+        daily_limit: 20,
+        subject_template: 'Como foi sua experiência de boas-vindas na {{organization_name}}? 🏋️',
+        body_template: 'Olá, {{student_name}}!\n\nParabéns por concluir seu processo de boas-vindas na unidade {{unit_name}} com nosso(a) instrutor(a) {{instructor_name}}!\n\nQueremos garantir que você tenha a melhor experiência possível. De 0 a 10, como você avalia seus primeiros dias conosco?\n\nClique no botão abaixo para avaliar em menos de 1 minuto:',
+        is_active: true,
+      };
+    }
+
+    try {
+      const { data, error } = await supabase
+        .from('campaigns')
+        .select('*')
+        .eq('organization_id', orgId)
+        .order('created_at', { ascending: true })
+        .limit(1)
+        .maybeSingle();
+
+      if (!error && data) {
+        return data;
+      }
+
+      // Create default campaign
+      const orgName = store.getActiveOrg()?.name || 'Garden Gold';
+      const newCampaign = {
+        organization_id: orgId,
+        name: `Boas-Vindas ${orgName} (Onboarding)`,
+        description: 'Pesquisa automática de NPS enviada aos alunos após a conclusão das boas-vindas.',
+        channel: 'email',
+        daily_limit: 20,
+        subject_template: `Como foi sua experiência de boas-vindas na {{organization_name}}? 🏋️`,
+        body_template: `Olá, {{student_name}}!\n\nParabéns por concluir seu processo de boas-vindas na unidade {{unit_name}} com nosso(a) instrutor(a) {{instructor_name}}!\n\nQueremos garantir que você tenha a melhor experiência possível. De 0 a 10, como você avalia seus primeiros dias conosco?\n\nClique no botão abaixo para avaliar em menos de 1 minuto:`,
+        is_active: true,
+      };
+
+      const { data: created, error: createErr } = await supabase
+        .from('campaigns')
+        .insert(newCampaign)
+        .select()
+        .single();
+
+      if (createErr) {
+        console.warn('[campaignsRepository.getOrCreateDefaultCampaign createErr]:', createErr.message);
+        return null;
+      }
+
+      return created;
+    } catch (err) {
+      console.warn('[campaignsRepository.getOrCreateDefaultCampaign error]:', err);
+      return null;
+    }
+  },
+
+  /**
+   * Update campaign settings (daily limit, templates, etc.)
+   */
+  async updateCampaign(campaignId, patch) {
+    if (!campaignId) return null;
+    try {
+      const { data, error } = await supabase
+        .from('campaigns')
+        .update({
+          ...patch,
+          updated_at: new Date().toISOString()
+        })
+        .eq('id', campaignId)
+        .select()
+        .single();
+
+      if (error) throw error;
+      return data;
+    } catch (err) {
+      console.warn('[campaignsRepository.updateCampaign error]:', err);
+      return null;
+    }
+  },
+
+  /**
+   * Add a list of parsed student records to the campaign queue with deduplication
+   */
+  async addToQueue({ campaignId, organizationId, records, defaultUnitId, defaultUnitName }) {
+    if (!campaignId || !organizationId || !Array.isArray(records) || records.length === 0) {
+      return { inserted: 0, duplicates: 0, total: 0 };
+    }
+
+    try {
+      // 1. Check existing emails in this organization's queue to prevent duplicates
+      const emailsToCheck = records.map(r => r.student_email.toLowerCase().trim());
+      const { data: existingRows } = await supabase
+        .from('campaign_queue')
+        .select('student_email')
+        .eq('organization_id', organizationId)
+        .in('student_email', emailsToCheck);
+
+      const existingSet = new Set((existingRows || []).map(r => r.student_email.toLowerCase().trim()));
+
+      // 2. Filter out duplicates
+      const newRecords = [];
+      let duplicateCount = 0;
+
+      for (const rec of records) {
+        const cleanEmail = rec.student_email.toLowerCase().trim();
+        if (existingSet.has(cleanEmail)) {
+          duplicateCount++;
+          continue;
+        }
+        existingSet.add(cleanEmail); // Prevent duplicates inside the same batch
+
+        newRecords.push({
+          campaign_id: campaignId,
+          organization_id: organizationId,
+          unit_id: rec.unit_id || defaultUnitId || null,
+          unit_name: rec.unit_name || defaultUnitName || '',
+          student_name: rec.student_name.trim(),
+          student_email: cleanEmail,
+          student_phone: rec.student_phone ? rec.student_phone.trim() : null,
+          external_evo_id: rec.external_evo_id ? String(rec.external_evo_id).trim() : null,
+          instructor_name: rec.instructor_name ? rec.instructor_name.trim() : null,
+          onboarding_date: rec.onboarding_date || null,
+          status: 'pending',
+        });
+      }
+
+      if (newRecords.length === 0) {
+        return { inserted: 0, duplicates: duplicateCount, total: records.length };
+      }
+
+      // 3. Batch insert in chunks of 100
+      const CHUNK_SIZE = 100;
+      let insertedCount = 0;
+
+      for (let i = 0; i < newRecords.length; i += CHUNK_SIZE) {
+        const chunk = newRecords.slice(i, i + CHUNK_SIZE);
+        const { data, error } = await supabase
+          .from('campaign_queue')
+          .insert(chunk)
+          .select('id');
+
+        if (error) {
+          console.warn('[campaignsRepository.addToQueue chunk error]:', error.message);
+        } else {
+          insertedCount += (data || []).length;
+        }
+      }
+
+      return {
+        inserted: insertedCount,
+        duplicates: duplicateCount,
+        total: records.length,
+      };
+    } catch (err) {
+      console.warn('[campaignsRepository.addToQueue error]:', err);
+      throw err;
+    }
+  },
+
+  /**
+   * Fetch queue items with optional filters
+   */
+  async fetchQueue({ campaignId, organizationId, status, limit = 50, offset = 0 }) {
+    const orgId = organizationId || store.activeOrgId;
+    if (!orgId) return [];
+
+    try {
+      let query = supabase
+        .from('campaign_queue')
+        .select('*')
+        .eq('organization_id', orgId);
+
+      if (campaignId) query = query.eq('campaign_id', campaignId);
+      if (status && status !== 'all') query = query.eq('status', status);
+
+      const { data, error } = await query
+        .order('created_at', { ascending: false })
+        .range(offset, offset + limit - 1);
+
+      if (error) {
+        console.warn('[campaignsRepository.fetchQueue error]:', error.message);
+        return [];
+      }
+      return data || [];
+    } catch (err) {
+      console.warn('[campaignsRepository.fetchQueue error]:', err);
+      return [];
+    }
+  },
+
+  /**
+   * Fetch queue statistics
+   */
+  async fetchQueueStats(organizationId, campaignId) {
+    const orgId = organizationId || store.activeOrgId;
+    if (!orgId) return { total: 0, pending: 0, sent: 0, responded: 0, sentToday: 0 };
+
+    try {
+      let query = supabase
+        .from('campaign_queue')
+        .select('status, sent_at')
+        .eq('organization_id', orgId);
+
+      if (campaignId) query = query.eq('campaign_id', campaignId);
+
+      const { data, error } = await query;
+      if (error || !data) {
+        return { total: 0, pending: 0, sent: 0, responded: 0, sentToday: 0 };
+      }
+
+      const todayStr = new Date().toISOString().split('T')[0];
+      let total = data.length;
+      let pending = 0;
+      let sent = 0;
+      let responded = 0;
+      let sentToday = 0;
+
+      data.forEach(item => {
+        if (item.status === 'pending') pending++;
+        else if (item.status === 'sent') sent++;
+        else if (item.status === 'responded') responded++;
+
+        if (item.sent_at && item.sent_at.startsWith(todayStr)) {
+          sentToday++;
+        }
+      });
+
+      return { total, pending, sent, responded, sentToday };
+    } catch (err) {
+      console.warn('[campaignsRepository.fetchQueueStats error]:', err);
+      return { total: 0, pending: 0, sent: 0, responded: 0, sentToday: 0 };
+    }
+  },
+
+  /**
+   * Delete a queue item
+   */
+  async deleteQueueItem(queueId) {
+    try {
+      const { error } = await supabase
+        .from('campaign_queue')
+        .delete()
+        .eq('id', queueId);
+      return !error;
+    } catch (_) {
+      return false;
+    }
+  },
+
+  /**
+   * Clear queue by status (e.g. clear only 'pending' or 'all')
+   */
+  async clearQueue(organizationId, campaignId, status = 'pending') {
+    try {
+      let query = supabase
+        .from('campaign_queue')
+        .delete()
+        .eq('organization_id', organizationId);
+
+      if (campaignId) query = query.eq('campaign_id', campaignId);
+      if (status && status !== 'all') query = query.eq('status', status);
+
+      const { error } = await query;
+      return !error;
+    } catch (_) {
+      return false;
+    }
+  }
+};
