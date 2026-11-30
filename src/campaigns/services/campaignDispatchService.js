@@ -100,19 +100,19 @@ export const campaignDispatchService = {
       }
 
       // Generate personalized survey link
-      const surveyUrl = `${baseUrl}/?token=${encodeURIComponent(effectiveToken)}&nome=${encodeURIComponent(item.student_name)}&email=${encodeURIComponent(item.student_email)}&telefone=${encodeURIComponent(item.student_phone || '')}&utm_source=email_campaign&utm_campaign=boas_vindas`;
+      const surveyUrl = `${baseUrl}/?token=${encodeURIComponent(effectiveToken)}&nome=${encodeURIComponent(item.student_name)}&email=${encodeURIComponent(item.student_email)}&telefone=${encodeURIComponent(item.student_phone || '')}&utm_source=email_campaign&utm_campaign=${encodeURIComponent(campaign.name || 'campanha')}`;
 
       // Replace placeholders
       const studentFirstName = item.student_name.split(' ')[0] || item.student_name;
       const unitDisplay = item.unit_name || orgName;
       const instructorDisplay = item.instructor_name || 'nossa equipe';
 
-      const subject = (campaign.subject_template || 'Como foi sua experiência de boas-vindas na {{organization_name}}? 🏋️')
+      const subject = (campaign.subject_template || 'Como está sendo sua experiência na {{organization_name}}? 🏋️')
         .replace(/\{\{organization_name\}\}/g, orgName)
         .replace(/\{\{student_name\}\}/g, studentFirstName)
         .replace(/\{\{unit_name\}\}/g, unitDisplay);
 
-      const rawBody = (campaign.body_template || 'Olá, {{student_name}}!\n\nParabéns por concluir seu processo de boas-vindas na unidade {{unit_name}} com nosso(a) instrutor(a) {{instructor_name}}!\n\nQueremos garantir que você tenha a melhor experiência possível. De 0 a 10, como você avalia seus primeiros dias conosco?')
+      const rawBody = (campaign.body_template || 'Olá, {{student_name}}!\n\nQueremos garantir que você tenha a melhor experiência possível na unidade {{unit_name}}.\n\nDe 0 a 10, como você avalia sua experiência conosco?')
         .replace(/\{\{student_name\}\}/g, studentFirstName)
         .replace(/\{\{organization_name\}\}/g, orgName)
         .replace(/\{\{unit_name\}\}/g, unitDisplay)
@@ -148,7 +148,7 @@ export const campaignDispatchService = {
           direction: 'outbound',
           recipient: item.student_email,
           subject,
-          body: `Disparo automático de Boas-Vindas enviado para ${item.student_name} (${unitDisplay}). Link: ${surveyUrl}`,
+          body: `Disparo de pesquisa enviado para ${item.student_name} (${unitDisplay}). Link: ${surveyUrl}`,
         });
 
         sentCount++;

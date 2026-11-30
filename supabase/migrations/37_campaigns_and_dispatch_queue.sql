@@ -26,6 +26,7 @@ CREATE TABLE IF NOT EXISTS public.campaign_queue (
   student_phone text,
   external_evo_id text,
   instructor_name text,
+  plan_name text,
   onboarding_date date,
   status text NOT NULL DEFAULT 'pending', -- 'pending', 'sent', 'opened', 'responded', 'failed', 'cancelled'
   sent_at timestamptz,

@@ -1,11 +1,13 @@
 /**
- * Campaigns & Onboarding Dispatch View Component
- * Handles spreadsheet import (paste & file), deduplication, queue management and batch email dispatch
+ * Campaigns & Dispatch View Component
+ * Handles spreadsheet import (paste, file, and inline interactive spreadsheet entry),
+ * deduplication, queue management and batch email dispatch
  */
 
 import { store } from '../../app/app-state/store.js';
 import { escapeHtml } from '../../core/utils/sanitizer.js';
 import { showToast } from '../../shared/feedback/toast.js';
+import { validateEmail, validateFullName } from '../../core/utils/validators.js';
 import { campaignsRepository } from '../repositories/campaignsRepository.js';
 import { campaignDispatchService } from '../services/campaignDispatchService.js';
 import { parseSpreadsheetText } from '../utils/spreadsheetParser.js';
@@ -38,16 +40,19 @@ export async function renderCampaignsView() {
       <div style="display:flex; justify-content:space-between; align-items:flex-start; flex-wrap:wrap; gap:1rem;">
         <div>
           <h2 style="font-size:1.45rem; font-weight:800; color:var(--text-title); margin:0; display:flex; align-items:center; gap:0.5rem;">
-            🚀 Campanhas & Disparo de Boas-Vindas
+            🚀 Campanhas & Disparos
           </h2>
           <p style="color:var(--text-muted); font-size:0.85rem; margin:0.35rem 0 0 0;">
-            Importe listas de alunos do Google Sheets/Excel e envie pesquisas NPS em lotes diários automáticos com 1 clique.
+            Gerencie sua lista de alunos diretamente no sistema ou importe do Google Sheets/Excel para disparar pesquisas NPS em lotes diários.
           </p>
         </div>
 
         <div style="display:flex; gap:0.6rem; flex-wrap:wrap;">
-          <button type="button" id="btnOpenImportModal" class="btn-primary-gold" style="padding:0.55rem 1.1rem; font-weight:700; font-size:0.85rem; display:flex; align-items:center; gap:0.4rem;">
-            📋 Importar Planilha de Alunos
+          <button type="button" id="btnOpenAddManualModal" class="btn-primary-gold" style="padding:0.55rem 1rem; font-weight:700; font-size:0.85rem; display:flex; align-items:center; gap:0.4rem;">
+            ➕ Novo Aluno
+          </button>
+          <button type="button" id="btnOpenImportModal" class="btn-outline-gold" style="padding:0.55rem 1rem; font-weight:700; font-size:0.85rem; display:flex; align-items:center; gap:0.4rem;">
+            📋 Importar / Planilha Integrada
           </button>
           <button type="button" id="btnOpenCampaignConfigModal" class="btn-outline-gold" style="padding:0.55rem 0.9rem; font-size:0.85rem; display:flex; align-items:center; gap:0.4rem;">
             ⚙️ Configurar E-mail
@@ -148,7 +153,7 @@ export async function renderCampaignsView() {
 
         <!-- Search Bar -->
         <div style="position:relative; min-width:240px;">
-          <input type="text" id="inputCampSearch" placeholder="Buscar por aluno, e-mail, instrutor..." class="text-input" style="padding:0.4rem 0.8rem; font-size:0.8rem; border-radius:8px;">
+          <input type="text" id="inputCampSearch" placeholder="Buscar por aluno, e-mail, instrutor, plano..." class="text-input" style="padding:0.4rem 0.8rem; font-size:0.8rem; border-radius:8px;">
         </div>
       </div>
 
@@ -158,10 +163,11 @@ export async function renderCampaignsView() {
           <thead>
             <tr style="border-bottom:1px solid rgba(255,255,255,0.1); text-align:left; color:var(--text-muted); font-size:0.74rem; text-transform:uppercase; letter-spacing:0.04em;">
               <th style="padding:0.6rem 0.75rem;">Aluno / ID EVO</th>
+              <th style="padding:0.6rem 0.75rem;">Plano</th>
               <th style="padding:0.6rem 0.75rem;">E-mail / Telefone</th>
               <th style="padding:0.6rem 0.75rem;">Unidade</th>
               <th style="padding:0.6rem 0.75rem;">Instrutor</th>
-              <th style="padding:0.6rem 0.75rem;">Data Onboarding</th>
+              <th style="padding:0.6rem 0.75rem;">Data</th>
               <th style="padding:0.6rem 0.75rem; text-align:center;">Status</th>
               <th style="padding:0.6rem 0.75rem;">Data Envio</th>
               <th style="padding:0.6rem 0.75rem; text-align:center;">Ações</th>
@@ -174,55 +180,210 @@ export async function renderCampaignsView() {
       </div>
     </div>
 
-    <!-- MODAL: Import Students (Paste / File) -->
+    <!-- MODAL 1: Novo Aluno Manual -->
+    <div id="modalAddSingleStudent" class="modal-overlay" style="display:none; position:fixed; inset:0; background:rgba(0,0,0,0.85); z-index:9999; justify-content:center; align-items:center; padding:1rem; overflow-y:auto;">
+      <div class="card-bg" style="width:100%; max-width:580px; padding:1.5rem; border-radius:14px; border:1px solid var(--gold-primary); box-shadow:0 12px 36px rgba(0,0,0,0.7);">
+        <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:1rem; border-bottom:1px solid rgba(255,255,255,0.08); padding-bottom:0.75rem;">
+          <h3 style="font-size:1.15rem; font-weight:800; color:var(--gold-primary); margin:0;">
+            ➕ Cadastrar Aluno para Disparo
+          </h3>
+          <button type="button" id="btnCloseSingleModal" style="background:none; border:none; color:var(--text-muted); font-size:1.4rem; cursor:pointer;">✕</button>
+        </div>
+
+        <form id="formAddSingleStudent">
+          <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(220px, 1fr)); gap:0.75rem; margin-bottom:0.75rem;">
+            <div>
+              <label style="font-size:0.76rem; font-weight:600; color:var(--text-muted); display:block; margin-bottom:0.25rem;">Nome Completo do Aluno *</label>
+              <input type="text" id="mSingleName" required class="text-input" placeholder="Ex: Carlos Henrique da Silva">
+            </div>
+            <div>
+              <label style="font-size:0.76rem; font-weight:600; color:var(--text-muted); display:block; margin-bottom:0.25rem;">E-mail do Aluno *</label>
+              <input type="email" id="mSingleEmail" required class="text-input" placeholder="Ex: carlos@email.com">
+            </div>
+          </div>
+
+          <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(160px, 1fr)); gap:0.75rem; margin-bottom:0.75rem;">
+            <div>
+              <label style="font-size:0.76rem; font-weight:600; color:var(--text-muted); display:block; margin-bottom:0.25rem;">Telefone / WhatsApp</label>
+              <input type="text" id="mSinglePhone" class="text-input" placeholder="Ex: (38) 99889-2366">
+            </div>
+            <div>
+              <label style="font-size:0.76rem; font-weight:600; color:var(--text-muted); display:block; margin-bottom:0.25rem;">Unidade da Academia *</label>
+              <select id="mSingleUnit" class="text-input" required>
+                ${(store.UNITS || []).map(u => `<option value="${escapeHtml(u.name)}">${escapeHtml(u.name)}</option>`).join('')}
+              </select>
+            </div>
+            <div>
+              <label style="font-size:0.76rem; font-weight:600; color:var(--text-muted); display:block; margin-bottom:0.25rem;">ID do Aluno (EVO)</label>
+              <input type="text" id="mSingleEvoId" class="text-input" placeholder="Ex: 7189">
+            </div>
+          </div>
+
+          <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(160px, 1fr)); gap:0.75rem; margin-bottom:1rem;">
+            <div>
+              <label style="font-size:0.76rem; font-weight:600; color:var(--text-muted); display:block; margin-bottom:0.25rem;">Instrutor / Responsável</label>
+              <input type="text" id="mSingleInstructor" class="text-input" placeholder="Ex: Clécia">
+            </div>
+            <div>
+              <label style="font-size:0.76rem; font-weight:600; color:var(--text-muted); display:block; margin-bottom:0.25rem;">Plano</label>
+              <input type="text" id="mSinglePlan" class="text-input" placeholder="Ex: Assinatura, Mensal...">
+            </div>
+            <div>
+              <label style="font-size:0.76rem; font-weight:600; color:var(--text-muted); display:block; margin-bottom:0.25rem;">Data Referência</label>
+              <input type="date" id="mSingleDate" class="text-input" value="${new Date().toISOString().split('T')[0]}">
+            </div>
+          </div>
+
+          <div style="display:flex; justify-content:flex-end; gap:0.6rem; border-top:1px solid rgba(255,255,255,0.08); padding-top:0.85rem;">
+            <button type="button" id="btnCancelSingleModal" class="btn-outline-gold btn-sm" style="padding:0.45rem 0.85rem;">
+              Cancelar
+            </button>
+            <button type="submit" id="btnSaveSingleStudent" class="btn-primary-gold btn-sm" style="padding:0.45rem 1.25rem; font-weight:800;">
+              💾 Salvar na Fila
+            </button>
+          </div>
+        </form>
+      </div>
+    </div>
+
+    <!-- MODAL 2: Import Students & Interactive Spreadsheet Grid -->
     <div id="modalImportStudents" class="modal-overlay" style="display:none; position:fixed; inset:0; background:rgba(0,0,0,0.85); z-index:9999; justify-content:center; align-items:center; padding:1rem; overflow-y:auto;">
-      <div class="card-bg" style="width:100%; max-width:760px; padding:1.5rem; border-radius:14px; border:1px solid var(--gold-primary); box-shadow:0 12px 36px rgba(0,0,0,0.7); max-height:90vh; overflow-y:auto;">
+      <div class="card-bg" style="width:100%; max-width:980px; padding:1.5rem; border-radius:14px; border:1px solid var(--gold-primary); box-shadow:0 12px 36px rgba(0,0,0,0.7); max-height:92vh; overflow-y:auto;">
         <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:1rem; border-bottom:1px solid rgba(255,255,255,0.08); padding-bottom:0.75rem;">
           <div>
             <h3 style="font-size:1.15rem; font-weight:800; color:var(--gold-primary); margin:0;">
-              📋 Importar Alunos de Boas-Vindas
+              📋 Importação & Planilha Integrada de Alunos
             </h3>
             <p style="font-size:0.78rem; color:var(--text-muted); margin:0.25rem 0 0 0;">
-              Cole linhas copiadas do Google Sheets ou suba seu arquivo. O sistema detecta as colunas automaticamente.
+              Escolha a forma que for mais prática para você: digite direto na grade, dê Ctrl+V do Google Sheets ou suba um arquivo.
             </p>
           </div>
           <button type="button" id="btnCloseImportModal" style="background:none; border:none; color:var(--text-muted); font-size:1.4rem; cursor:pointer;">✕</button>
         </div>
 
-        <!-- Options row -->
-        <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(220px, 1fr)); gap:0.85rem; margin-bottom:1rem;">
-          <div>
-            <label style="font-size:0.78rem; font-weight:600; color:var(--text-muted); display:block; margin-bottom:0.3rem;">Unidade Padrão:</label>
-            <select id="selectImportDefaultUnit" class="text-input" style="padding:0.45rem 0.65rem; font-size:0.82rem;">
-              <option value="">Detectar da planilha / Todas</option>
-              ${(store.UNITS || []).map(u => `<option value="${escapeHtml(u.name)}">${escapeHtml(u.name)}</option>`).join('')}
-            </select>
-          </div>
-
-          <div style="display:flex; align-items:flex-end;">
-            <label style="display:flex; align-items:center; gap:0.45rem; cursor:pointer; font-size:0.8rem; color:var(--text-main);">
-              <input type="checkbox" id="chkFilterOnlyDone" checked style="accent-color:var(--gold-primary); width:16px; height:16px;">
-              <span>Apenas alunos com <strong>CONTATO = FEITO</strong></span>
-            </label>
-          </div>
-        </div>
-
-        <!-- Tabs: Paste vs File -->
-        <div style="display:flex; gap:0.5rem; margin-bottom:0.75rem; border-bottom:1px solid rgba(255,255,255,0.08); padding-bottom:0.4rem;">
-          <button type="button" id="tabImportPaste" class="btn-outline-gold btn-sm active" style="font-size:0.8rem; padding:0.35rem 0.8rem;">
-            📋 Copiar & Colar Direto (Ctrl+V)
+        <!-- Tabs: Paste vs File vs Interactive Spreadsheet -->
+        <div style="display:flex; gap:0.5rem; margin-bottom:1rem; border-bottom:1px solid rgba(255,255,255,0.08); padding-bottom:0.4rem; flex-wrap:wrap;">
+          <button type="button" id="tabImportGrid" class="btn-outline-gold btn-sm active" style="font-size:0.8rem; padding:0.35rem 0.85rem;">
+            ✍️ Preencher na Planilha do Sistema
           </button>
-          <button type="button" id="tabImportFile" class="btn-outline-gold btn-sm" style="font-size:0.8rem; padding:0.35rem 0.8rem;">
-            📁 Carregar Arquivo (.xlsx, .csv)
+          <button type="button" id="tabImportPaste" class="btn-outline-gold btn-sm" style="font-size:0.8rem; padding:0.35rem 0.85rem;">
+            📋 Copiar & Colar (Ctrl+V do Google Sheets)
+          </button>
+          <button type="button" id="tabImportFile" class="btn-outline-gold btn-sm" style="font-size:0.8rem; padding:0.35rem 0.85rem;">
+            📁 Carregar Arquivo (.csv, .tsv)
           </button>
         </div>
 
-        <!-- Pane 1: Paste Text -->
-        <div id="paneImportPaste">
+        <!-- PANE 1: Interactive Spreadsheet Grid -->
+        <div id="paneImportGrid">
+          <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:0.6rem; flex-wrap:wrap; gap:0.5rem;">
+            <div style="font-size:0.78rem; color:var(--text-muted);">
+              💡 Digite as informações dos alunos nas linhas abaixo, exatamente como você faria no Excel ou Google Sheets:
+            </div>
+            <button type="button" id="btnAddGridRows" class="btn-outline-gold btn-sm" style="font-size:0.75rem; padding:0.25rem 0.65rem;">
+              ➕ Adicionar +3 Linhas
+            </button>
+          </div>
+
+          <div style="overflow-x:auto; max-height:300px; border:1px solid rgba(255,255,255,0.12); border-radius:8px; margin-bottom:1rem;">
+            <table style="width:100%; border-collapse:collapse; font-size:0.76rem;" id="tableSpreadsheetGrid">
+              <thead>
+                <tr style="background:rgba(0,0,0,0.5); color:var(--gold-primary); text-transform:uppercase; letter-spacing:0.04em;">
+                  <th style="padding:0.45rem; width:25px; text-align:center;">#</th>
+                  <th style="padding:0.45rem; min-width:160px;">Aluno (Nome Completo) *</th>
+                  <th style="padding:0.45rem; min-width:160px;">E-mail *</th>
+                  <th style="padding:0.45rem; min-width:120px;">Telefone</th>
+                  <th style="padding:0.45rem; min-width:140px;">Unidade</th>
+                  <th style="padding:0.45rem; min-width:90px;">Instrutor</th>
+                  <th style="padding:0.45rem; min-width:90px;">Plano</th>
+                  <th style="padding:0.45rem; min-width:65px;">ID EVO</th>
+                  <th style="padding:0.45rem; min-width:100px;">Contato</th>
+                  <th style="padding:0.45rem; width:30px; text-align:center;">✕</th>
+                </tr>
+              </thead>
+              <tbody id="gridSpreadsheetTbody">
+                <!-- Dynamically populated rows -->
+              </tbody>
+            </table>
+          </div>
+
+          <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:0.5rem;">
+            <span style="font-size:0.74rem; color:var(--text-muted);">
+              Apenas linhas com Nome e E-mail preenchidos serão salvas na fila.
+            </span>
+            <div style="display:flex; gap:0.6rem;">
+              <button type="button" id="btnCancelGrid" class="btn-outline-gold btn-sm" style="padding:0.45rem 0.85rem;">
+                Cancelar
+              </button>
+              <button type="button" id="btnSaveGridRows" class="btn-primary-gold btn-sm" style="padding:0.45rem 1.25rem; font-weight:800;">
+                💾 Salvar Linhas Preenchidas na Fila
+              </button>
+            </div>
+          </div>
+        </div>
+
+        <!-- PANE 2: Paste Text (Ctrl+V) -->
+        <div id="paneImportPaste" style="display:none;">
+          <!-- Options row -->
+          <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(220px, 1fr)); gap:0.85rem; margin-bottom:0.75rem;">
+            <div>
+              <label style="font-size:0.78rem; font-weight:600; color:var(--text-muted); display:block; margin-bottom:0.3rem;">Unidade Padrão:</label>
+              <select id="selectImportDefaultUnit" class="text-input" style="padding:0.45rem 0.65rem; font-size:0.82rem;">
+                <option value="">Detectar da planilha / Todas</option>
+                ${(store.UNITS || []).map(u => `<option value="${escapeHtml(u.name)}">${escapeHtml(u.name)}</option>`).join('')}
+              </select>
+            </div>
+
+            <div style="display:flex; align-items:flex-end;">
+              <label style="display:flex; align-items:center; gap:0.45rem; cursor:pointer; font-size:0.8rem; color:var(--text-main);">
+                <input type="checkbox" id="chkFilterOnlyDone" checked style="accent-color:var(--gold-primary); width:16px; height:16px;">
+                <span>Apenas alunos com <strong>CONTATO = FEITO</strong></span>
+              </label>
+            </div>
+          </div>
+
           <textarea id="txtImportSpreadsheet" rows="6" class="textarea-input" placeholder="Dica: No Google Sheets, selecione as linhas dos alunos (incluindo o cabeçalho se quiser), dê Ctrl+C e cole aqui diretamente (Ctrl+V)..." style="font-family:monospace; font-size:0.76rem; width:100%;"></textarea>
+
+          <div style="margin-top:0.85rem; display:flex; justify-content:space-between; align-items:center;">
+            <span style="font-size:0.74rem; color:var(--text-muted);">
+              💡 O sistema identifica Nome, E-mail, Telefone, ID EVO, Instrutor, Plano e Data automaticamente.
+            </span>
+            <button type="button" id="btnAnalyzeSpreadsheet" class="btn-primary-gold btn-sm" style="padding:0.45rem 1rem; font-weight:700;">
+              🔍 Analisar Linhas
+            </button>
+          </div>
+
+          <!-- Preview Results Box (hidden until parsed) -->
+          <div id="importPreviewBox" style="display:none; margin-top:1.25rem; padding-top:1rem; border-top:1px solid rgba(255,255,255,0.1);">
+            <div id="importPreviewSummary" style="font-size:0.84rem; margin-bottom:0.75rem;"></div>
+
+            <div style="max-height:180px; overflow-y:auto; border:1px solid rgba(255,255,255,0.08); border-radius:8px; margin-bottom:1rem;">
+              <table class="data-table" style="width:100%; font-size:0.74rem; border-collapse:collapse;">
+                <thead>
+                  <tr style="background:rgba(0,0,0,0.3); color:var(--text-muted);">
+                    <th style="padding:0.4rem 0.6rem;">Aluno</th>
+                    <th style="padding:0.4rem 0.6rem;">E-mail</th>
+                    <th style="padding:0.4rem 0.6rem;">Unidade</th>
+                    <th style="padding:0.4rem 0.6rem;">Instrutor</th>
+                    <th style="padding:0.4rem 0.6rem;">Contato</th>
+                  </tr>
+                </thead>
+                <tbody id="importPreviewTableBody"></tbody>
+              </table>
+            </div>
+
+            <div style="display:flex; justify-content:flex-end; gap:0.6rem;">
+              <button type="button" id="btnCancelImport" class="btn-outline-gold btn-sm" style="padding:0.45rem 0.85rem;">
+                Cancelar
+              </button>
+              <button type="button" id="btnConfirmImport" class="btn-primary-gold btn-sm" style="padding:0.45rem 1.25rem; font-weight:800;">
+                ✅ Confirmar e Adicionar à Fila
+              </button>
+            </div>
+          </div>
         </div>
 
-        <!-- Pane 2: File Upload (hidden by default) -->
+        <!-- PANE 3: File Upload -->
         <div id="paneImportFile" style="display:none;">
           <div style="border:2px dashed rgba(212,175,55,0.4); border-radius:10px; padding:1.5rem; text-align:center; background:rgba(0,0,0,0.2);">
             <input type="file" id="fileImportSpreadsheet" accept=".csv,.tsv,.txt" style="display:none;">
@@ -232,53 +393,15 @@ export async function renderCampaignsView() {
             <div id="fileUploadName" style="font-size:0.78rem; color:var(--text-muted);">Formatos suportados: CSV, TSV (exportados do Google Sheets ou Excel)</div>
           </div>
         </div>
-
-        <div style="margin-top:0.85rem; display:flex; justify-content:space-between; align-items:center;">
-          <span style="font-size:0.74rem; color:var(--text-muted);">
-            💡 O sistema identifica Nome, E-mail, Telefone, ID EVO, Instrutor e Data automaticamente.
-          </span>
-          <button type="button" id="btnAnalyzeSpreadsheet" class="btn-primary-gold btn-sm" style="padding:0.45rem 1rem; font-weight:700;">
-            🔍 Analisar Linhas
-          </button>
-        </div>
-
-        <!-- Preview Results Box (hidden until parsed) -->
-        <div id="importPreviewBox" style="display:none; margin-top:1.25rem; padding-top:1rem; border-top:1px solid rgba(255,255,255,0.1);">
-          <div id="importPreviewSummary" style="font-size:0.84rem; margin-bottom:0.75rem;"></div>
-
-          <div style="max-height:180px; overflow-y:auto; border:1px solid rgba(255,255,255,0.08); border-radius:8px; margin-bottom:1rem;">
-            <table class="data-table" style="width:100%; font-size:0.74rem; border-collapse:collapse;">
-              <thead>
-                <tr style="background:rgba(0,0,0,0.3); color:var(--text-muted);">
-                  <th style="padding:0.4rem 0.6rem;">Aluno</th>
-                  <th style="padding:0.4rem 0.6rem;">E-mail</th>
-                  <th style="padding:0.4rem 0.6rem;">Unidade</th>
-                  <th style="padding:0.4rem 0.6rem;">Instrutor</th>
-                  <th style="padding:0.4rem 0.6rem;">Contato</th>
-                </tr>
-              </thead>
-              <tbody id="importPreviewTableBody"></tbody>
-            </table>
-          </div>
-
-          <div style="display:flex; justify-content:flex-end; gap:0.6rem;">
-            <button type="button" id="btnCancelImport" class="btn-outline-gold btn-sm" style="padding:0.45rem 0.85rem;">
-              Cancelar
-            </button>
-            <button type="button" id="btnConfirmImport" class="btn-primary-gold btn-sm" style="padding:0.45rem 1.25rem; font-weight:800;">
-              ✅ Confirmar e Adicionar à Fila
-            </button>
-          </div>
-        </div>
       </div>
     </div>
 
-    <!-- MODAL: Campaign Config -->
+    <!-- MODAL 3: Campaign Config -->
     <div id="modalCampaignConfig" class="modal-overlay" style="display:none; position:fixed; inset:0; background:rgba(0,0,0,0.85); z-index:9999; justify-content:center; align-items:center; padding:1rem; overflow-y:auto;">
       <div class="card-bg" style="width:100%; max-width:650px; padding:1.5rem; border-radius:14px; border:1px solid var(--gold-primary); box-shadow:0 12px 36px rgba(0,0,0,0.7);">
         <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:1rem; border-bottom:1px solid rgba(255,255,255,0.08); padding-bottom:0.75rem;">
           <h3 style="font-size:1.15rem; font-weight:800; color:var(--gold-primary); margin:0;">
-            ⚙️ Configurações da Campanha de Boas-Vindas
+            ⚙️ Configurações de Envio da Campanha
           </h3>
           <button type="button" id="btnCloseConfigModal" style="background:none; border:none; color:var(--text-muted); font-size:1.4rem; cursor:pointer;">✕</button>
         </div>
@@ -293,7 +416,7 @@ export async function renderCampaignsView() {
 
         <div style="margin-bottom:0.85rem;">
           <label style="font-size:0.78rem; font-weight:600; color:var(--text-muted); display:block; margin-bottom:0.3rem;">Assunto do E-mail:</label>
-          <input type="text" id="cfgCampSubject" value="${escapeHtml(activeCampaign?.subject_template || 'Como foi sua experiência de boas-vindas na {{organization_name}}? 🏋️')}" class="text-input">
+          <input type="text" id="cfgCampSubject" value="${escapeHtml(activeCampaign?.subject_template || 'Como está sendo sua experiência na {{organization_name}}? 🏋️')}" class="text-input">
         </div>
 
         <div style="margin-bottom:0.85rem;">
@@ -318,16 +441,122 @@ export async function renderCampaignsView() {
   `;
 
   attachCampaignHandlers();
+  initSpreadsheetGrid(5); // Start with 5 clean rows ready to type
+}
+
+function initSpreadsheetGrid(count = 5) {
+  const tbody = document.getElementById('gridSpreadsheetTbody');
+  if (!tbody) return;
+
+  const units = store.UNITS || [];
+  const defaultUnit = units[0]?.name || 'Garden Gold Unidade 1 (Joquei)';
+
+  let html = '';
+  for (let i = 0; i < count; i++) {
+    const rowNum = i + 1;
+    html += `
+      <tr class="grid-row" data-row="${rowNum}" style="border-bottom:1px solid rgba(255,255,255,0.06);">
+        <td style="padding:0.3rem 0.45rem; text-align:center; color:var(--text-muted);">${rowNum}</td>
+        <td style="padding:0.3rem 0.45rem;">
+          <input type="text" class="g-name" placeholder="Nome do aluno" style="width:100%; background:rgba(0,0,0,0.3); border:1px solid rgba(255,255,255,0.12); border-radius:4px; padding:0.3rem 0.45rem; color:#fff; font-size:0.75rem;">
+        </td>
+        <td style="padding:0.3rem 0.45rem;">
+          <input type="email" class="g-email" placeholder="aluno@email.com" style="width:100%; background:rgba(0,0,0,0.3); border:1px solid rgba(255,255,255,0.12); border-radius:4px; padding:0.3rem 0.45rem; color:#d4af37; font-size:0.75rem;">
+        </td>
+        <td style="padding:0.3rem 0.45rem;">
+          <input type="text" class="g-phone" placeholder="(38) 99999-9999" style="width:100%; background:rgba(0,0,0,0.3); border:1px solid rgba(255,255,255,0.12); border-radius:4px; padding:0.3rem 0.45rem; color:#fff; font-size:0.75rem;">
+        </td>
+        <td style="padding:0.3rem 0.45rem;">
+          <select class="g-unit" style="width:100%; background:rgba(0,0,0,0.4); border:1px solid rgba(255,255,255,0.12); border-radius:4px; padding:0.3rem 0.35rem; color:#fff; font-size:0.72rem;">
+            ${units.map(u => `<option value="${escapeHtml(u.name)}" ${u.name === defaultUnit ? 'selected' : ''}>${escapeHtml(u.name)}</option>`).join('')}
+          </select>
+        </td>
+        <td style="padding:0.3rem 0.45rem;">
+          <input type="text" class="g-instructor" placeholder="Ex: Clécia" style="width:100%; background:rgba(0,0,0,0.3); border:1px solid rgba(255,255,255,0.12); border-radius:4px; padding:0.3rem 0.45rem; color:#fff; font-size:0.75rem;">
+        </td>
+        <td style="padding:0.3rem 0.45rem;">
+          <input type="text" class="g-plan" placeholder="Assinatura" style="width:100%; background:rgba(0,0,0,0.3); border:1px solid rgba(255,255,255,0.12); border-radius:4px; padding:0.3rem 0.45rem; color:#fff; font-size:0.75rem;">
+        </td>
+        <td style="padding:0.3rem 0.45rem;">
+          <input type="text" class="g-evoid" placeholder="1234" style="width:100%; background:rgba(0,0,0,0.3); border:1px solid rgba(255,255,255,0.12); border-radius:4px; padding:0.3rem 0.35rem; color:#fff; font-size:0.75rem;">
+        </td>
+        <td style="padding:0.3rem 0.45rem;">
+          <select class="g-status" style="width:100%; background:rgba(16,185,129,0.12); border:1px solid rgba(16,185,129,0.3); border-radius:4px; padding:0.3rem 0.35rem; color:#10b981; font-weight:700; font-size:0.72rem;">
+            <option value="FEITO" selected>FEITO</option>
+            <option value="AGUARDA">AGUARDA...</option>
+          </select>
+        </td>
+        <td style="padding:0.3rem 0.45rem; text-align:center;">
+          <button type="button" class="btn-clear-row" style="background:none; border:none; color:var(--text-muted); cursor:pointer; font-size:0.8rem;" title="Limpar linha">✕</button>
+        </td>
+      </tr>
+    `;
+  }
+
+  tbody.innerHTML = html;
+}
+
+function addMoreGridRows(count = 3) {
+  const tbody = document.getElementById('gridSpreadsheetTbody');
+  if (!tbody) return;
+
+  const currentCount = tbody.querySelectorAll('tr').length;
+  const units = store.UNITS || [];
+  const defaultUnit = units[0]?.name || 'Garden Gold Unidade 1 (Joquei)';
+
+  for (let i = 0; i < count; i++) {
+    const rowNum = currentCount + i + 1;
+    const tr = document.createElement('tr');
+    tr.className = 'grid-row';
+    tr.dataset.row = String(rowNum);
+    tr.style.borderBottom = '1px solid rgba(255,255,255,0.06)';
+    tr.innerHTML = `
+      <td style="padding:0.3rem 0.45rem; text-align:center; color:var(--text-muted);">${rowNum}</td>
+      <td style="padding:0.3rem 0.45rem;">
+        <input type="text" class="g-name" placeholder="Nome do aluno" style="width:100%; background:rgba(0,0,0,0.3); border:1px solid rgba(255,255,255,0.12); border-radius:4px; padding:0.3rem 0.45rem; color:#fff; font-size:0.75rem;">
+      </td>
+      <td style="padding:0.3rem 0.45rem;">
+        <input type="email" class="g-email" placeholder="aluno@email.com" style="width:100%; background:rgba(0,0,0,0.3); border:1px solid rgba(255,255,255,0.12); border-radius:4px; padding:0.3rem 0.45rem; color:#d4af37; font-size:0.75rem;">
+      </td>
+      <td style="padding:0.3rem 0.45rem;">
+        <input type="text" class="g-phone" placeholder="(38) 99999-9999" style="width:100%; background:rgba(0,0,0,0.3); border:1px solid rgba(255,255,255,0.12); border-radius:4px; padding:0.3rem 0.45rem; color:#fff; font-size:0.75rem;">
+      </td>
+      <td style="padding:0.3rem 0.45rem;">
+        <select class="g-unit" style="width:100%; background:rgba(0,0,0,0.4); border:1px solid rgba(255,255,255,0.12); border-radius:4px; padding:0.3rem 0.35rem; color:#fff; font-size:0.72rem;">
+          ${units.map(u => `<option value="${escapeHtml(u.name)}" ${u.name === defaultUnit ? 'selected' : ''}>${escapeHtml(u.name)}</option>`).join('')}
+        </select>
+      </td>
+      <td style="padding:0.3rem 0.45rem;">
+        <input type="text" class="g-instructor" placeholder="Ex: Clécia" style="width:100%; background:rgba(0,0,0,0.3); border:1px solid rgba(255,255,255,0.12); border-radius:4px; padding:0.3rem 0.45rem; color:#fff; font-size:0.75rem;">
+      </td>
+      <td style="padding:0.3rem 0.45rem;">
+        <input type="text" class="g-plan" placeholder="Assinatura" style="width:100%; background:rgba(0,0,0,0.3); border:1px solid rgba(255,255,255,0.12); border-radius:4px; padding:0.3rem 0.45rem; color:#fff; font-size:0.75rem;">
+      </td>
+      <td style="padding:0.3rem 0.45rem;">
+        <input type="text" class="g-evoid" placeholder="1234" style="width:100%; background:rgba(0,0,0,0.3); border:1px solid rgba(255,255,255,0.12); border-radius:4px; padding:0.3rem 0.35rem; color:#fff; font-size:0.75rem;">
+      </td>
+      <td style="padding:0.3rem 0.45rem;">
+        <select class="g-status" style="width:100%; background:rgba(16,185,129,0.12); border:1px solid rgba(16,185,129,0.3); border-radius:4px; padding:0.3rem 0.35rem; color:#10b981; font-weight:700; font-size:0.72rem;">
+          <option value="FEITO" selected>FEITO</option>
+          <option value="AGUARDA">AGUARDA...</option>
+        </select>
+      </td>
+      <td style="padding:0.3rem 0.45rem; text-align:center;">
+        <button type="button" class="btn-clear-row" style="background:none; border:none; color:var(--text-muted); cursor:pointer; font-size:0.8rem;" title="Limpar linha">✕</button>
+      </td>
+    `;
+    tbody.appendChild(tr);
+  }
 }
 
 function renderQueueRows(items) {
   if (!items || items.length === 0) {
     return `
       <tr>
-        <td colspan="8" style="text-align:center; padding:2.5rem 1rem; color:var(--text-muted);">
+        <td colspan="9" style="text-align:center; padding:2.5rem 1rem; color:var(--text-muted);">
           Nenhum aluno cadastrado na fila ainda.<br>
           <span style="font-size:0.78rem; color:var(--gold-primary); margin-top:0.35rem; display:inline-block;">
-            Clique no botão acima <strong>"Importar Planilha de Alunos"</strong> para adicionar seus contatos do Google Sheets!
+            Clique no botão acima <strong>"+ Novo Aluno"</strong> ou <strong>"Importar / Planilha Integrada"</strong> para começar!
           </span>
         </td>
       </tr>
@@ -358,6 +587,7 @@ function renderQueueRows(items) {
           <div style="font-weight:700; color:var(--text-title);">${escapeHtml(item.student_name)}</div>
           ${item.external_evo_id ? `<div style="font-size:0.7rem; color:var(--text-muted);">ID EVO: ${escapeHtml(item.external_evo_id)}</div>` : ''}
         </td>
+        <td style="padding:0.65rem 0.75rem; color:var(--text-muted); font-size:0.76rem;">${escapeHtml(item.plan_name || '—')}</td>
         <td style="padding:0.65rem 0.75rem;">
           <div style="color:var(--text-main);">${escapeHtml(item.student_email)}</div>
           ${item.student_phone ? `<div style="font-size:0.7rem; color:var(--text-muted);">${escapeHtml(item.student_phone)}</div>` : ''}
@@ -380,6 +610,82 @@ function renderQueueRows(items) {
 function attachCampaignHandlers() {
   const modalImport = document.getElementById('modalImportStudents');
   const modalConfig = document.getElementById('modalCampaignConfig');
+  const modalSingle = document.getElementById('modalAddSingleStudent');
+
+  // Open / Close Single Student Modal
+  document.getElementById('btnOpenAddManualModal')?.addEventListener('click', () => {
+    if (modalSingle) modalSingle.style.display = 'flex';
+  });
+  document.getElementById('btnCloseSingleModal')?.addEventListener('click', () => {
+    if (modalSingle) modalSingle.style.display = 'none';
+  });
+  document.getElementById('btnCancelSingleModal')?.addEventListener('click', () => {
+    if (modalSingle) modalSingle.style.display = 'none';
+  });
+
+  // Single Student Form Submit
+  document.getElementById('formAddSingleStudent')?.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const name = document.getElementById('mSingleName')?.value.trim();
+    const email = document.getElementById('mSingleEmail')?.value.trim();
+    const phone = document.getElementById('mSinglePhone')?.value.trim();
+    const unit = document.getElementById('mSingleUnit')?.value.trim();
+    const evoId = document.getElementById('mSingleEvoId')?.value.trim();
+    const instructor = document.getElementById('mSingleInstructor')?.value.trim();
+    const plan = document.getElementById('mSinglePlan')?.value.trim();
+    const onbDate = document.getElementById('mSingleDate')?.value;
+
+    const nameVal = validateFullName(name);
+    if (!nameVal.valid) {
+      showToast(`⚠️ ${nameVal.error}`, 'warning');
+      document.getElementById('mSingleName')?.focus();
+      return;
+    }
+
+    const emailVal = validateEmail(email);
+    if (!emailVal.valid) {
+      showToast('⚠️ Informe um e-mail válido.', 'warning');
+      document.getElementById('mSingleEmail')?.focus();
+      return;
+    }
+
+    const submitBtn = document.getElementById('btnSaveSingleStudent');
+    if (submitBtn) {
+      submitBtn.disabled = true;
+      submitBtn.textContent = '⏳ Salvando...';
+    }
+
+    try {
+      const orgId = store.activeOrgId || store.getActiveOrg()?.id;
+      await campaignsRepository.addSingleStudent({
+        campaignId: activeCampaign?.id,
+        organizationId: orgId,
+        student: {
+          student_name: name,
+          student_email: email,
+          student_phone: phone,
+          unit_name: unit,
+          external_evo_id: evoId,
+          instructor_name: instructor,
+          plan_name: plan,
+          onboarding_date: onbDate,
+          status: 'pending',
+        }
+      });
+
+      showToast(`✅ Aluno ${name} adicionado à fila com sucesso!`, 'success');
+      if (modalSingle) modalSingle.style.display = 'none';
+      document.getElementById('formAddSingleStudent')?.reset();
+      await renderCampaignsView();
+    } catch (err) {
+      showToast(`⚠️ ${err.message || 'Erro ao salvar aluno.'}`, 'error');
+    } finally {
+      if (submitBtn) {
+        submitBtn.disabled = false;
+        submitBtn.textContent = '💾 Salvar na Fila';
+      }
+    }
+  });
 
   // Open / Close Import Modal
   document.getElementById('btnOpenImportModal')?.addEventListener('click', () => {
@@ -389,6 +695,9 @@ function attachCampaignHandlers() {
     if (modalImport) modalImport.style.display = 'none';
   });
   document.getElementById('btnCancelImport')?.addEventListener('click', () => {
+    if (modalImport) modalImport.style.display = 'none';
+  });
+  document.getElementById('btnCancelGrid')?.addEventListener('click', () => {
     if (modalImport) modalImport.style.display = 'none';
   });
 
@@ -403,24 +712,108 @@ function attachCampaignHandlers() {
     if (modalConfig) modalConfig.style.display = 'none';
   });
 
-  // Import Tabs: Paste vs File
+  // Import Tabs: Grid vs Paste vs File
+  const tabGrid = document.getElementById('tabImportGrid');
   const tabPaste = document.getElementById('tabImportPaste');
   const tabFile = document.getElementById('tabImportFile');
+  const paneGrid = document.getElementById('paneImportGrid');
   const panePaste = document.getElementById('paneImportPaste');
   const paneFile = document.getElementById('paneImportFile');
 
-  tabPaste?.addEventListener('click', () => {
-    tabPaste.classList.add('active');
-    tabFile?.classList.remove('active');
-    if (panePaste) panePaste.style.display = 'block';
-    if (paneFile) paneFile.style.display = 'none';
+  const switchTab = (activeTab, activePane) => {
+    [tabGrid, tabPaste, tabFile].forEach(t => t?.classList.remove('active'));
+    [paneGrid, panePaste, paneFile].forEach(p => { if (p) p.style.display = 'none'; });
+    activeTab?.classList.add('active');
+    if (activePane) activePane.style.display = 'block';
+  };
+
+  tabGrid?.addEventListener('click', () => switchTab(tabGrid, paneGrid));
+  tabPaste?.addEventListener('click', () => switchTab(tabPaste, panePaste));
+  tabFile?.addEventListener('click', () => switchTab(tabFile, paneFile));
+
+  // Add more rows to interactive grid
+  document.getElementById('btnAddGridRows')?.addEventListener('click', () => {
+    addMoreGridRows(3);
   });
 
-  tabFile?.addEventListener('click', () => {
-    tabFile.classList.add('active');
-    tabPaste?.classList.remove('active');
-    if (panePaste) panePaste.style.display = 'none';
-    if (paneFile) paneFile.style.display = 'block';
+  // Clear single row in grid
+  document.getElementById('gridSpreadsheetTbody')?.addEventListener('click', (e) => {
+    const clearBtn = e.target.closest('.btn-clear-row');
+    if (!clearBtn) return;
+    const tr = clearBtn.closest('tr');
+    if (tr) {
+      tr.querySelectorAll('input').forEach(i => i.value = '');
+    }
+  });
+
+  // Save Interactive Grid Rows
+  document.getElementById('btnSaveGridRows')?.addEventListener('click', async () => {
+    const tbody = document.getElementById('gridSpreadsheetTbody');
+    if (!tbody) return;
+
+    const rows = tbody.querySelectorAll('tr');
+    const validRecords = [];
+
+    rows.forEach(tr => {
+      const name = tr.querySelector('.g-name')?.value.trim();
+      const email = tr.querySelector('.g-email')?.value.trim();
+      const phone = tr.querySelector('.g-phone')?.value.trim();
+      const unit = tr.querySelector('.g-unit')?.value;
+      const instructor = tr.querySelector('.g-instructor')?.value.trim();
+      const plan = tr.querySelector('.g-plan')?.value.trim();
+      const evoId = tr.querySelector('.g-evoid')?.value.trim();
+      const status = tr.querySelector('.g-status')?.value;
+
+      // Only process rows where user filled at least name or email
+      if (!name && !email) return;
+
+      const nameVal = validateFullName(name);
+      const emailVal = validateEmail(email);
+
+      if (nameVal.valid && emailVal.valid) {
+        validRecords.push({
+          student_name: name,
+          student_email: email,
+          student_phone: phone,
+          unit_name: unit,
+          instructor_name: instructor,
+          plan_name: plan,
+          external_evo_id: evoId,
+          status_contact: status,
+        });
+      }
+    });
+
+    if (validRecords.length === 0) {
+      showToast('⚠️ Preencha o Nome e o E-mail em pelo menos uma linha da grade.', 'warning');
+      return;
+    }
+
+    const saveBtn = document.getElementById('btnSaveGridRows');
+    if (saveBtn) {
+      saveBtn.disabled = true;
+      saveBtn.textContent = '⏳ Salvando linhas...';
+    }
+
+    try {
+      const orgId = store.activeOrgId || store.getActiveOrg()?.id;
+      const res = await campaignsRepository.addToQueue({
+        campaignId: activeCampaign?.id,
+        organizationId: orgId,
+        records: validRecords,
+      });
+
+      showToast(`🎉 ${res.inserted} alunos salvos na fila com sucesso! ${res.duplicates > 0 ? `(${res.duplicates} duplicados ignorados)` : ''}`, 'success');
+      if (modalImport) modalImport.style.display = 'none';
+      await renderCampaignsView();
+    } catch (err) {
+      showToast(`⚠️ Erro ao salvar: ${err.message}`, 'error');
+    } finally {
+      if (saveBtn) {
+        saveBtn.disabled = false;
+        saveBtn.textContent = '💾 Salvar Linhas Preenchidas na Fila';
+      }
+    }
   });
 
   // File Select Trigger
@@ -439,13 +832,15 @@ function attachCampaignHandlers() {
         const txtArea = document.getElementById('txtImportSpreadsheet');
         if (txtArea && text) {
           txtArea.value = text;
+          // Switch to paste tab so user sees preview
+          switchTab(tabPaste, panePaste);
         }
       };
       reader.readAsText(file);
     }
   });
 
-  // Analyze Spreadsheet button
+  // Analyze Spreadsheet button (Paste tab)
   document.getElementById('btnAnalyzeSpreadsheet')?.addEventListener('click', () => {
     const rawText = document.getElementById('txtImportSpreadsheet')?.value || '';
     const defaultUnit = document.getElementById('selectImportDefaultUnit')?.value || '';
@@ -504,7 +899,7 @@ function attachCampaignHandlers() {
     `).join('');
   });
 
-  // Confirm Import button
+  // Confirm Import button (Paste tab)
   document.getElementById('btnConfirmImport')?.addEventListener('click', async () => {
     if (!parsedPreviewResult || parsedPreviewResult.validRows.length === 0) return;
 
@@ -675,7 +1070,8 @@ function filterAndRenderTable() {
       const phone = (item.student_phone || '').toLowerCase();
       const instructor = (item.instructor_name || '').toLowerCase();
       const unit = (item.unit_name || '').toLowerCase();
-      return name.includes(searchQuery) || email.includes(searchQuery) || phone.includes(searchQuery) || instructor.includes(searchQuery) || unit.includes(searchQuery);
+      const plan = (item.plan_name || '').toLowerCase();
+      return name.includes(searchQuery) || email.includes(searchQuery) || phone.includes(searchQuery) || instructor.includes(searchQuery) || unit.includes(searchQuery) || plan.includes(searchQuery);
     });
   }
 

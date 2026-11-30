@@ -13,11 +13,11 @@ export const campaignsRepository = {
       return {
         id: 'local_camp_default',
         organization_id: orgId,
-        name: 'Boas-Vindas Garden Gold (Onboarding)',
+        name: 'Campanhas & Disparos NPS',
         channel: 'email',
         daily_limit: 20,
-        subject_template: 'Como foi sua experiência de boas-vindas na {{organization_name}}? 🏋️',
-        body_template: 'Olá, {{student_name}}!\n\nParabéns por concluir seu processo de boas-vindas na unidade {{unit_name}} com nosso(a) instrutor(a) {{instructor_name}}!\n\nQueremos garantir que você tenha a melhor experiência possível. De 0 a 10, como você avalia seus primeiros dias conosco?\n\nClique no botão abaixo para avaliar em menos de 1 minuto:',
+        subject_template: 'Como está sendo sua experiência na {{organization_name}}? 🏋️',
+        body_template: 'Olá, {{student_name}}!\n\nQueremos garantir que você tenha a melhor experiência possível na unidade {{unit_name}}.\n\nDe 0 a 10, como você avalia sua experiência conosco?\n\nClique no botão abaixo para avaliar em menos de 1 minuto:',
         is_active: true,
       };
     }
@@ -39,12 +39,12 @@ export const campaignsRepository = {
       const orgName = store.getActiveOrg()?.name || 'Garden Gold';
       const newCampaign = {
         organization_id: orgId,
-        name: `Boas-Vindas ${orgName} (Onboarding)`,
-        description: 'Pesquisa automática de NPS enviada aos alunos após a conclusão das boas-vindas.',
+        name: `Campanhas & Disparos ${orgName}`,
+        description: 'Pesquisas de NPS disparadas aos alunos em lotes diários com acompanhamento de conversão.',
         channel: 'email',
         daily_limit: 20,
-        subject_template: `Como foi sua experiência de boas-vindas na {{organization_name}}? 🏋️`,
-        body_template: `Olá, {{student_name}}!\n\nParabéns por concluir seu processo de boas-vindas na unidade {{unit_name}} com nosso(a) instrutor(a) {{instructor_name}}!\n\nQueremos garantir que você tenha a melhor experiência possível. De 0 a 10, como você avalia seus primeiros dias conosco?\n\nClique no botão abaixo para avaliar em menos de 1 minuto:`,
+        subject_template: `Como está sendo sua experiência na {{organization_name}}? 🏋️`,
+        body_template: `Olá, {{student_name}}!\n\nQueremos garantir que você tenha a melhor experiência possível na unidade {{unit_name}}.\n\nDe 0 a 10, como você avalia sua experiência conosco?\n\nClique no botão abaixo para avaliar em menos de 1 minuto:`,
         is_active: true,
       };
 
@@ -131,6 +131,7 @@ export const campaignsRepository = {
           student_phone: rec.student_phone ? rec.student_phone.trim() : null,
           external_evo_id: rec.external_evo_id ? String(rec.external_evo_id).trim() : null,
           instructor_name: rec.instructor_name ? rec.instructor_name.trim() : null,
+          plan_name: rec.plan_name ? String(rec.plan_name).trim() : null,
           onboarding_date: rec.onboarding_date || null,
           status: 'pending',
         });
@@ -241,6 +242,68 @@ export const campaignsRepository = {
     } catch (err) {
       console.warn('[campaignsRepository.fetchQueueStats error]:', err);
       return { total: 0, pending: 0, sent: 0, responded: 0, sentToday: 0 };
+    }
+  },
+
+  /**
+   * Add a single student manually to the queue
+   */
+  async addSingleStudent({ campaignId, organizationId, student }) {
+    if (!campaignId || !organizationId || !student?.student_name || !student?.student_email) {
+      throw new Error('Nome e e-mail do aluno são obrigatórios.');
+    }
+
+    try {
+      const payload = {
+        campaign_id: campaignId,
+        organization_id: organizationId,
+        unit_id: student.unit_id || null,
+        unit_name: student.unit_name || '',
+        student_name: student.student_name.trim(),
+        student_email: student.student_email.toLowerCase().trim(),
+        student_phone: student.student_phone ? student.student_phone.trim() : null,
+        external_evo_id: student.external_evo_id ? String(student.external_evo_id).trim() : null,
+        instructor_name: student.instructor_name ? student.instructor_name.trim() : null,
+        plan_name: student.plan_name ? String(student.plan_name).trim() : null,
+        onboarding_date: student.onboarding_date || null,
+        status: student.status || 'pending',
+      };
+
+      const { data, error } = await supabase
+        .from('campaign_queue')
+        .insert(payload)
+        .select()
+        .single();
+
+      if (error) throw error;
+      return data;
+    } catch (err) {
+      console.warn('[campaignsRepository.addSingleStudent error]:', err);
+      throw err;
+    }
+  },
+
+  /**
+   * Update a queue item
+   */
+  async updateQueueItem(queueId, patch) {
+    if (!queueId) return null;
+    try {
+      const { data, error } = await supabase
+        .from('campaign_queue')
+        .update({
+          ...patch,
+          updated_at: new Date().toISOString()
+        })
+        .eq('id', queueId)
+        .select()
+        .single();
+
+      if (error) throw error;
+      return data;
+    } catch (err) {
+      console.warn('[campaignsRepository.updateQueueItem error]:', err);
+      return null;
     }
   },
 
