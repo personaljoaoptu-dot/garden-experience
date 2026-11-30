@@ -107,7 +107,7 @@ export const campaignDispatchService = {
       const unitDisplay = item.unit_name || orgName;
       const instructorDisplay = item.instructor_name || 'nossa equipe';
 
-      const subject = (campaign.subject_template || 'Como está sendo sua experiência na {{organization_name}}? 🏋️')
+      const subject = (campaign.subject_template || '{{student_name}}, sua opinião sobre a {{organization_name}}')
         .replace(/\{\{organization_name\}\}/g, orgName)
         .replace(/\{\{student_name\}\}/g, studentFirstName)
         .replace(/\{\{unit_name\}\}/g, unitDisplay);

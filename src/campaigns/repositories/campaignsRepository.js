@@ -16,7 +16,7 @@ export const campaignsRepository = {
         name: 'Campanhas & Disparos NPS',
         channel: 'email',
         daily_limit: 20,
-        subject_template: 'Como está sendo sua experiência na {{organization_name}}? 🏋️',
+        subject_template: '{{student_name}}, como está sua experiência na {{organization_name}}?',
         body_template: 'Olá, {{student_name}}!\n\nQueremos garantir que você tenha a melhor experiência possível na unidade {{unit_name}}.\n\nDe 0 a 10, como você avalia sua experiência conosco?\n\nClique no botão abaixo para avaliar em menos de 1 minuto:',
         is_active: true,
       };
@@ -43,7 +43,7 @@ export const campaignsRepository = {
         description: 'Pesquisas de NPS disparadas aos alunos em lotes diários com acompanhamento de conversão.',
         channel: 'email',
         daily_limit: 20,
-        subject_template: `Como está sendo sua experiência na {{organization_name}}? 🏋️`,
+        subject_template: `{{student_name}}, como está sua experiência na {{organization_name}}?`,
         body_template: `Olá, {{student_name}}!\n\nQueremos garantir que você tenha a melhor experiência possível na unidade {{unit_name}}.\n\nDe 0 a 10, como você avalia sua experiência conosco?\n\nClique no botão abaixo para avaliar em menos de 1 minuto:`,
         is_active: true,
       };

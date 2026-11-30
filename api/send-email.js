@@ -6,11 +6,47 @@ function encodeMimeHeader(text) {
 
 function buildHtmlEmail({ senderName, subject, messageText, studentName }) {
   const brandName = senderName || 'Garden Gold Academia';
-  const escapedLines = String(messageText || '')
+  const cleanSubject = String(subject || '').replace(/[<>]/g, '');
+
+  // Detect any URLs in messageText
+  const rawText = String(messageText || '');
+  const urlRegex = /(https?:\/\/[^\s<]+)/g;
+  const urls = rawText.match(urlRegex) || [];
+  const primaryUrl = urls.length > 0 ? urls[0] : null;
+
+  // Remove the raw link line from the main text body to render it as a styled button instead
+  let textWithoutRawLink = rawText;
+  if (primaryUrl) {
+    textWithoutRawLink = textWithoutRawLink
+      .replace(new RegExp(`(👉\\s*)?(Para responder,?\\s*)?(basta clicar no link abaixo[^:]*:?\\s*)?${primaryUrl.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}`, 'gi'), '')
+      .trim();
+  }
+
+  const escapedLines = textWithoutRawLink
     .replace(/&/g, '&amp;')
     .replace(/</g, '&lt;')
     .replace(/>/g, '&gt;')
+    .replace(/\n\n+/g, '</p><p style="margin: 0 0 16px 0; line-height: 1.7; color: #1f2937;">')
     .replace(/\n/g, '<br/>');
+
+  const actionButtonHtml = primaryUrl ? `
+    <table border="0" cellpadding="0" cellspacing="0" width="100%" style="margin: 28px 0 20px 0;">
+      <tr>
+        <td align="center">
+          <table border="0" cellpadding="0" cellspacing="0" style="margin: 0 auto;">
+            <tr>
+              <td align="center" bgcolor="#e5b93f" style="border-radius: 10px; background-color: #e5b93f; box-shadow: 0 4px 14px rgba(229,185,63,0.38);">
+                <a href="${primaryUrl}" target="_blank" rel="noopener noreferrer" style="display: inline-block; padding: 15px 34px; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; font-size: 16px; font-weight: 700; color: #0b110e; text-decoration: none; border-radius: 10px; letter-spacing: 0.02em;">
+                  Responder Pesquisa
+                </a>
+              </td>
+            </tr>
+          </table>
+          <p style="margin: 12px 0 0 0; font-size: 12px; color: #6b7280;">Leva menos de 1 minuto e não requer senha.</p>
+        </td>
+      </tr>
+    </table>
+  ` : '';
 
   return `<!DOCTYPE html>
 <html lang="pt-BR">
@@ -19,6 +55,7 @@ function buildHtmlEmail({ senderName, subject, messageText, studentName }) {
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <meta name="color-scheme" content="light dark" />
   <meta name="supported-color-schemes" content="light dark" />
+  <title>${cleanSubject}</title>
   <style>
     :root {
       color-scheme: light dark;
@@ -51,8 +88,8 @@ function buildHtmlEmail({ senderName, subject, messageText, studentName }) {
   <table class="email-outer-bg" width="100%" cellpadding="0" cellspacing="0" bgcolor="#f4f2ec" style="background-color:#f4f2ec;padding:28px 12px;">
     <tr>
       <td align="center">
-        <!-- Main Card: Uses solid colors without linear-gradient so dark mode does not cause white-on-white text inversion -->
-        <table class="email-card-box" width="100%" cellpadding="0" cellspacing="0" bgcolor="#ffffff" style="max-width:600px;background-color:#ffffff;border-radius:18px;overflow:hidden;box-shadow:0 8px 28px rgba(0,0,0,0.12);border:2px solid #e5b93f;">
+        <!-- Main Card -->
+        <table class="email-card-box" width="100%" cellpadding="0" cellspacing="0" bgcolor="#ffffff" style="max-width:600px;background-color:#ffffff;border-radius:18px;overflow:hidden;box-shadow:0 8px 28px rgba(0,0,0,0.10);border:2px solid #e5b93f;">
           <tr>
             <td class="email-header-box" bgcolor="#0b110e" style="background-color:#0b110e;padding:26px 32px;border-bottom:3px solid #d4af37;text-align:left;">
               <div style="display:inline-block;padding:4px 12px;border-radius:999px;background-color:rgba(229,185,63,0.18);border:1px solid #e5b93f;color:#e5b93f;font-size:11px;font-weight:800;letter-spacing:0.12em;text-transform:uppercase;margin-bottom:8px;">
@@ -66,8 +103,9 @@ function buildHtmlEmail({ senderName, subject, messageText, studentName }) {
           <tr>
             <td class="email-body-box" bgcolor="#ffffff" style="background-color:#ffffff;padding:32px 32px;font-size:16px;line-height:1.75;color:#111827;">
               <div class="email-body-text" style="color:#111827;font-size:16px;line-height:1.75;">
-                ${escapedLines}
+                <p style="margin: 0 0 16px 0; line-height: 1.7; color: #1f2937;">${escapedLines}</p>
               </div>
+              ${actionButtonHtml}
             </td>
           </tr>
           <tr>
@@ -159,7 +197,7 @@ function sendViaSmtpTls({
 
         if (step === 0 && code === 220) {
           step = 1;
-          sendLine(`EHLO garden-experience.local`);
+          sendLine(`EHLO gmail.com`);
         } else if (step === 1 && code === 250) {
           step = 2;
           sendLine(`AUTH LOGIN`);
@@ -180,15 +218,20 @@ function sendViaSmtpTls({
           sendLine(`DATA`);
         } else if (step === 7 && code === 354) {
           step = 8;
-          const boundary = `----GardenBoundary_${Date.now().toString(36)}`;
+          const boundary = `----GardenBoundary_${Date.now().toString(36)}_${Math.random().toString(36).substring(2, 7)}`;
+          const senderHost = senderAddress.includes('@') ? senderAddress.split('@')[1] : 'gardengold.com.br';
+          const messageId = `<${Date.now()}.${Math.random().toString(36).substring(2, 9)}@${senderHost}>`;
+
           const headers = [
             `From: ${encodeMimeHeader(fromName || 'Garden Experience')} <${senderAddress}>`,
             `To: <${toEmail.trim()}>`,
             `Reply-To: <${(replyTo || senderAddress).trim()}>`,
             `Subject: ${encodeMimeHeader(subject)}`,
+            `Message-ID: ${messageId}`,
             `MIME-Version: 1.0`,
             `Content-Type: multipart/alternative; boundary="${boundary}"`,
             `Date: ${new Date().toUTCString()}`,
+            `X-Mailer: Garden Experience v1.5`,
           ];
 
           const body = [
