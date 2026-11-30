@@ -83,15 +83,15 @@ export async function renderCampaignsView() {
 
       <div class="card-bg" style="padding:1rem; border-radius:10px; border:1px solid rgba(255,255,255,0.08);">
         <div style="font-size:0.75rem; color:var(--text-muted); text-transform:uppercase; letter-spacing:0.05em; margin-bottom:0.35rem;">🚀 Total Enviados</div>
-        <div style="font-size:1.6rem; font-weight:800; color:var(--text-title);" id="kpiCampSent">${stats.sent}</div>
-        <div style="font-size:0.72rem; color:var(--text-muted); margin-top:0.25rem;">E-mails entregues</div>
+        <div style="font-size:1.6rem; font-weight:800; color:var(--text-title);" id="kpiCampSent">${stats.totalDelivered || (stats.sent + stats.responded)}</div>
+        <div style="font-size:0.72rem; color:var(--text-muted); margin-top:0.25rem;">E-mails / WhatsApp entregues</div>
       </div>
 
       <div class="card-bg" style="padding:1rem; border-radius:10px; border:1px solid rgba(59,130,246,0.3); background:rgba(59,130,246,0.06);">
         <div style="font-size:0.75rem; color:#60a5fa; text-transform:uppercase; letter-spacing:0.05em; margin-bottom:0.35rem;">✅ Respondidas</div>
         <div style="font-size:1.6rem; font-weight:800; color:#60a5fa;" id="kpiCampResponded">${stats.responded}</div>
         <div style="font-size:0.72rem; color:var(--text-muted); margin-top:0.25rem;">
-          ${stats.sent > 0 ? `${Math.round((stats.responded / stats.sent) * 100)}% conversão` : '0% conversão'}
+          ${(stats.sent + stats.responded) > 0 ? `${Math.round((stats.responded / (stats.sent + stats.responded)) * 100)}% conversão` : '0% conversão'}
         </div>
       </div>
     </div>

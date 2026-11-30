@@ -238,7 +238,8 @@ export const campaignsRepository = {
         }
       });
 
-      return { total, pending, sent, responded, sentToday };
+      const totalDelivered = sent + responded;
+      return { total, pending, sent, responded, sentToday, totalDelivered };
     } catch (err) {
       console.warn('[campaignsRepository.fetchQueueStats error]:', err);
       return { total: 0, pending: 0, sent: 0, responded: 0, sentToday: 0 };
