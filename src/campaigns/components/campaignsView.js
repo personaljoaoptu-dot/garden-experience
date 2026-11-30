@@ -108,14 +108,26 @@ export async function renderCampaignsView() {
           </div>
         </div>
 
-        <div style="display:flex; align-items:center; gap:0.75rem; flex-wrap:wrap;">
-          <div style="display:flex; align-items:center; gap:0.4rem;">
-            <label style="font-size:0.78rem; color:var(--text-muted);">Tamanho do lote:</label>
-            <input type="number" id="inputBatchSize" value="${activeCampaign?.daily_limit || 20}" min="1" max="100" style="width:70px; padding:0.4rem 0.5rem; background:rgba(0,0,0,0.3); border:1px solid rgba(255,255,255,0.15); border-radius:6px; color:#fff; text-align:center; font-weight:700; font-size:0.88rem;">
+        <div style="display:flex; align-items:center; gap:0.6rem; flex-wrap:wrap;">
+          <div style="display:flex; align-items:center; gap:0.35rem;">
+            <label style="font-size:0.78rem; color:var(--text-muted);">Divisão:</label>
+            <select id="selectDispatchMode" style="padding:0.42rem 0.65rem; background:rgba(0,0,0,0.45); border:1px solid rgba(212,175,55,0.3); border-radius:6px; color:#fff; font-size:0.82rem; font-weight:600;">
+              <option value="balanced" selected>⚖️ Equilibrado (10 por unidade)</option>
+              <option value="all">📋 Geral (Por ordem da fila)</option>
+              <option value="Joquei">🏢 Só Jóquei</option>
+              <option value="Bandeirantes">🏢 Só Bandeirantes</option>
+              <option value="Alto do Corrego">🏢 Só Alto do Córrego</option>
+              <option value="Cidade Nova">🏢 Só Cidade Nova</option>
+            </select>
+          </div>
+
+          <div style="display:flex; align-items:center; gap:0.35rem;" id="wrapperBatchSize">
+            <label id="lblBatchSize" style="font-size:0.78rem; color:var(--text-muted);">Qtd/Unidade:</label>
+            <input type="number" id="inputBatchSize" value="10" min="1" max="100" style="width:65px; padding:0.4rem 0.5rem; background:rgba(0,0,0,0.3); border:1px solid rgba(255,255,255,0.15); border-radius:6px; color:#fff; text-align:center; font-weight:700; font-size:0.88rem;">
           </div>
 
           <button type="button" id="btnDispatchBatch" class="btn-primary-gold" ${stats.pending === 0 ? 'disabled' : ''} style="padding:0.55rem 1.25rem; font-weight:800; font-size:0.88rem; box-shadow:0 4px 14px rgba(212,175,55,0.25);">
-            🚀 Disparar Lote de Hoje (${Math.min(stats.pending, activeCampaign?.daily_limit || 20)})
+            🚀 Disparar Lote Selecionado (${stats.pending} pendentes)
           </button>
         </div>
       </div>
@@ -234,12 +246,15 @@ export async function renderCampaignsView() {
             </div>
           </div>
 
-          <div style="display:flex; justify-content:flex-end; gap:0.6rem; border-top:1px solid rgba(255,255,255,0.08); padding-top:0.85rem;">
+          <div style="display:flex; justify-content:flex-end; gap:0.6rem; border-top:1px solid rgba(255,255,255,0.08); padding-top:0.85rem; flex-wrap:wrap;">
             <button type="button" id="btnCancelSingleModal" class="btn-outline-gold btn-sm" style="padding:0.45rem 0.85rem;">
               Cancelar
             </button>
-            <button type="submit" id="btnSaveSingleStudent" class="btn-primary-gold btn-sm" style="padding:0.45rem 1.25rem; font-weight:800;">
+            <button type="submit" id="btnSaveSingleStudent" class="btn-outline-gold btn-sm" style="padding:0.45rem 1.1rem; font-weight:700;">
               💾 Salvar na Fila
+            </button>
+            <button type="button" id="btnSaveAndSendSingleStudent" class="btn-primary-gold btn-sm" style="padding:0.45rem 1.25rem; font-weight:800; box-shadow:0 4px 14px rgba(212,175,55,0.3);">
+              ⚡ Salvar e Enviar Agora
             </button>
           </div>
         </form>
@@ -597,7 +612,12 @@ function renderQueueRows(items) {
         <td style="padding:0.65rem 0.75rem; color:var(--text-muted); font-size:0.78rem;">${onbDateFormatted}</td>
         <td style="padding:0.65rem 0.75rem; text-align:center;">${statusBadge}</td>
         <td style="padding:0.65rem 0.75rem; font-size:0.78rem; color:var(--text-muted);">${sentDateFormatted}</td>
-        <td style="padding:0.65rem 0.75rem; text-align:center;">
+        <td style="padding:0.65rem 0.75rem; text-align:center; white-space:nowrap;">
+          ${item.status === 'pending' ? `
+            <button type="button" class="btn-send-single-item btn-primary-gold btn-sm" data-id="${item.id}" style="padding:0.25rem 0.65rem; font-size:0.75rem; font-weight:700; margin-right:0.4rem;" title="Disparar este e-mail imediatamente">
+              ⚡ Enviar Agora
+            </button>
+          ` : ''}
           <button type="button" class="btn-delete-queue-item" data-id="${item.id}" style="background:none; border:none; color:#f87171; cursor:pointer; font-size:0.85rem; padding:0.2rem 0.4rem;" title="Remover da fila">
             🗑️
           </button>
@@ -683,6 +703,73 @@ function attachCampaignHandlers() {
       if (submitBtn) {
         submitBtn.disabled = false;
         submitBtn.textContent = '💾 Salvar na Fila';
+      }
+    }
+  });
+
+  // Save and Send Single Student Now
+  document.getElementById('btnSaveAndSendSingleStudent')?.addEventListener('click', async () => {
+    const name = document.getElementById('mSingleName')?.value.trim();
+    const email = document.getElementById('mSingleEmail')?.value.trim();
+    const phone = document.getElementById('mSinglePhone')?.value.trim();
+    const unit = document.getElementById('mSingleUnit')?.value.trim();
+    const evoId = document.getElementById('mSingleEvoId')?.value.trim();
+    const instructor = document.getElementById('mSingleInstructor')?.value.trim();
+    const plan = document.getElementById('mSinglePlan')?.value.trim();
+    const onbDate = document.getElementById('mSingleDate')?.value;
+
+    const nameVal = validateFullName(name);
+    if (!nameVal.valid) {
+      showToast(`⚠️ ${nameVal.error}`, 'warning');
+      document.getElementById('mSingleName')?.focus();
+      return;
+    }
+
+    const emailVal = validateEmail(email);
+    if (!emailVal.valid) {
+      showToast('⚠️ Informe um e-mail válido.', 'warning');
+      document.getElementById('mSingleEmail')?.focus();
+      return;
+    }
+
+    const sendBtn = document.getElementById('btnSaveAndSendSingleStudent');
+    if (sendBtn) {
+      sendBtn.disabled = true;
+      sendBtn.textContent = '⏳ Enviando e-mail...';
+    }
+
+    try {
+      const orgId = store.activeOrgId || store.getActiveOrg()?.id;
+      const created = await campaignsRepository.addSingleStudent({
+        campaignId: activeCampaign?.id,
+        organizationId: orgId,
+        student: {
+          student_name: name,
+          student_email: email,
+          student_phone: phone,
+          unit_name: unit,
+          external_evo_id: evoId,
+          instructor_name: instructor,
+          plan_name: plan,
+          onboarding_date: onbDate,
+          status: 'pending',
+        }
+      });
+
+      if (created?.id) {
+        await campaignDispatchService.dispatchSingleItem({ queueItemId: created.id, organizationId: orgId });
+      }
+
+      showToast(`🚀 E-mail de pesquisa disparado para ${name} com sucesso!`, 'success');
+      if (modalSingle) modalSingle.style.display = 'none';
+      document.getElementById('formAddSingleStudent')?.reset();
+      await renderCampaignsView();
+    } catch (err) {
+      showToast(`⚠️ ${err.message || 'Erro ao enviar aluno.'}`, 'error');
+    } finally {
+      if (sendBtn) {
+        sendBtn.disabled = false;
+        sendBtn.textContent = '⚡ Salvar e Enviar Agora';
       }
     }
   });
@@ -960,22 +1047,51 @@ function attachCampaignHandlers() {
     }
   });
 
-  // Dispatch Daily Batch Button
+  // Change Dispatch Mode listener
+  document.getElementById('selectDispatchMode')?.addEventListener('change', (e) => {
+    const mode = e.target.value;
+    const lbl = document.getElementById('lblBatchSize');
+    const input = document.getElementById('inputBatchSize');
+    if (!lbl || !input) return;
+    if (mode === 'balanced') {
+      lbl.textContent = 'Qtd/Unidade:';
+      input.value = '10';
+    } else if (mode === 'all') {
+      lbl.textContent = 'Tamanho do Lote:';
+      input.value = '20';
+    } else {
+      lbl.textContent = 'Qtd nesta unidade:';
+      input.value = '10';
+    }
+  });
+
+  // Dispatch Batch Button
   document.getElementById('btnDispatchBatch')?.addEventListener('click', async () => {
     if (isDispatching) return;
 
-    const batchSize = Number(document.getElementById('inputBatchSize')?.value) || activeCampaign?.daily_limit || 20;
+    const mode = document.getElementById('selectDispatchMode')?.value || 'balanced';
+    const numInput = Number(document.getElementById('inputBatchSize')?.value) || 10;
+    const isBalanced = mode === 'balanced';
+    const unitFilter = (mode !== 'balanced' && mode !== 'all') ? mode : null;
+
+    let confirmMsg = `Deseja iniciar o disparo do lote equilibrado com até ${numInput} alunos por unidade?`;
+    if (unitFilter) {
+      confirmMsg = `Deseja disparar até ${numInput} e-mails para alunos da unidade ${unitFilter}?`;
+    } else if (mode === 'all') {
+      confirmMsg = `Deseja disparar até ${numInput} e-mails por ordem da fila?`;
+    }
+
+    if (!confirm(confirmMsg)) {
+      return;
+    }
+
+    isDispatching = true;
     const dispatchBtn = document.getElementById('btnDispatchBatch');
     const progressWrapper = document.getElementById('dispatchProgressWrapper');
     const progressBar = document.getElementById('dispatchProgressBar');
     const progressStatus = document.getElementById('dispatchProgressStatus');
     const progressPercent = document.getElementById('dispatchProgressPercent');
 
-    if (!confirm(`Deseja iniciar o disparo do lote de hoje com até ${batchSize} alunos?`)) {
-      return;
-    }
-
-    isDispatching = true;
     if (dispatchBtn) {
       dispatchBtn.disabled = true;
       dispatchBtn.textContent = '⏳ Disparando e-mails...';
@@ -987,7 +1103,10 @@ function attachCampaignHandlers() {
       const result = await campaignDispatchService.dispatchBatch({
         campaignId: activeCampaign?.id,
         organizationId: orgId,
-        batchSize,
+        batchSize: numInput,
+        unitFilter,
+        balancedByUnit: isBalanced,
+        perUnitCount: numInput,
         onProgress: ({ current, total, studentName, success }) => {
           const pct = Math.round((current / total) * 100);
           if (progressBar) progressBar.style.width = `${pct}%`;
@@ -997,9 +1116,9 @@ function attachCampaignHandlers() {
       });
 
       if (result.sent > 0) {
-        showToast(`🚀 Sucesso! ${result.sent} e-mails de pesquisa disparados com sucesso!`, 'success');
+        showToast(`🚀 Sucesso! ${result.sent} e-mails de pesquisa disparados!`, 'success');
       } else {
-        showToast(result.message || 'Nenhum e-mail disparado.', 'warning');
+        showToast(result.message || 'Nenhum e-mail pendente disparado.', 'warning');
       }
 
       await renderCampaignsView();
@@ -1010,7 +1129,7 @@ function attachCampaignHandlers() {
       isDispatching = false;
       if (dispatchBtn) {
         dispatchBtn.disabled = false;
-        dispatchBtn.textContent = '🚀 Disparar Lote de Hoje';
+        dispatchBtn.textContent = '🚀 Disparar Lote Selecionado';
       }
       if (progressWrapper) {
         setTimeout(() => {
@@ -1036,8 +1155,27 @@ function attachCampaignHandlers() {
     filterAndRenderTable();
   });
 
-  // Delete Queue Item Handlers
+  // Queue Table Item Handlers (Send Single & Delete)
   document.getElementById('campQueueTableBody')?.addEventListener('click', async (e) => {
+    const sendBtn = e.target.closest('.btn-send-single-item');
+    if (sendBtn) {
+      const itemId = sendBtn.getAttribute('data-id');
+      if (!itemId) return;
+      sendBtn.disabled = true;
+      sendBtn.textContent = '⏳ Enviando...';
+      try {
+        const orgId = store.activeOrgId || store.getActiveOrg()?.id;
+        await campaignDispatchService.dispatchSingleItem({ queueItemId: itemId, organizationId: orgId });
+        showToast('🚀 E-mail de pesquisa disparado com sucesso!', 'success');
+        await renderCampaignsView();
+      } catch (err) {
+        showToast(`⚠️ ${err.message || 'Erro ao disparar e-mail.'}`, 'error');
+        sendBtn.disabled = false;
+        sendBtn.textContent = '⚡ Enviar Agora';
+      }
+      return;
+    }
+
     const delBtn = e.target.closest('.btn-delete-queue-item');
     if (!delBtn) return;
     const itemId = delBtn.getAttribute('data-id');

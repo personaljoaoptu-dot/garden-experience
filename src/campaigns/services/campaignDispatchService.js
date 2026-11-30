@@ -5,15 +5,9 @@ import { communicationRepository } from '../../communication/repositories/commun
 
 export const campaignDispatchService = {
   /**
-   * Dispatch a batch of pending emails from the queue
-   * @param {Object} options
-   * @param {string} options.campaignId
-   * @param {string} options.organizationId
-   * @param {number} options.batchSize - Max number of emails to dispatch (e.g. 15 or 20)
-   * @param {Function} options.onProgress - Optional progress callback ({ current, total, studentName, success })
-   * @returns {Promise<{ sent: number, failed: number, errors: Array }>}
+   * Helper to resolve common dispatch context (tokens, org, campaign, email config)
    */
-  async dispatchBatch({ campaignId, organizationId, batchSize = 15, onProgress = null }) {
+  async getDispatchContext(organizationId, campaignId) {
     const orgId = organizationId || store.activeOrgId || store.getActiveOrg()?.id;
     if (!orgId) {
       throw new Error('Organização ativa não identificada.');
@@ -26,13 +20,26 @@ export const campaignDispatchService = {
     }
 
     // 2. Fetch campaign details
-    const { data: campaign, error: campErr } = await supabase
-      .from('campaigns')
-      .select('*')
-      .eq('id', campaignId)
-      .single();
-
-    if (campErr || !campaign) {
+    let campaign = null;
+    if (campaignId) {
+      const { data: camp } = await supabase
+        .from('campaigns')
+        .select('*')
+        .eq('id', campaignId)
+        .maybeSingle();
+      campaign = camp;
+    }
+    if (!campaign) {
+      const { data: defaultCamp } = await supabase
+        .from('campaigns')
+        .select('*')
+        .eq('organization_id', orgId)
+        .order('created_at', { ascending: true })
+        .limit(1)
+        .maybeSingle();
+      campaign = defaultCamp;
+    }
+    if (!campaign) {
       throw new Error('Campanha não encontrada.');
     }
 
@@ -57,26 +64,127 @@ export const campaignDispatchService = {
       }
     });
 
-    // 4. Fetch the next N pending queue items
-    const { data: queueItems, error: queueErr } = await supabase
+    const orgName = store.getActiveOrg()?.name || 'Garden Gold';
+    const baseUrl = typeof window !== 'undefined' ? window.location.origin : 'https://garden-experience-green.vercel.app';
+
+    return {
+      orgId,
+      emailConfig,
+      campaign,
+      tokenMapByUnitId,
+      tokenMapByUnitName,
+      defaultToken,
+      orgName,
+      baseUrl
+    };
+  },
+
+  /**
+   * Dispatches a single student by queue item ID immediately
+   * @param {Object} options
+   * @param {string} options.queueItemId
+   * @param {string} [options.organizationId]
+   */
+  async dispatchSingleItem({ queueItemId, organizationId }) {
+    if (!queueItemId) {
+      throw new Error('ID do aluno na fila não informado.');
+    }
+
+    const { data: item, error } = await supabase
       .from('campaign_queue')
       .select('*')
-      .eq('organization_id', orgId)
-      .eq('campaign_id', campaignId)
-      .eq('status', 'pending')
-      .order('created_at', { ascending: true })
-      .limit(Number(batchSize) || 15);
+      .eq('id', queueItemId)
+      .single();
 
-    if (queueErr) {
-      throw new Error(queueErr.message || 'Erro ao carregar fila de disparo.');
+    if (error || !item) {
+      throw new Error('Registro do aluno não encontrado na fila de disparo.');
+    }
+
+    const ctx = await this.getDispatchContext(organizationId || item.organization_id, item.campaign_id);
+    await this._executeDispatchItem(item, ctx);
+
+    return { success: true, item };
+  },
+
+  /**
+   * Dispatch a batch of pending emails from the queue
+   * Supports: FIFO limit, specific unitFilter, or balancedByUnit (e.g. 10 per unit)
+   * @param {Object} options
+   * @param {string} options.campaignId
+   * @param {string} options.organizationId
+   * @param {number} [options.batchSize=20] - Max total number of emails to dispatch
+   * @param {string} [options.unitFilter=null] - Optional specific unit name to dispatch
+   * @param {boolean} [options.balancedByUnit=false] - Whether to distribute evenly among units
+   * @param {number} [options.perUnitCount=10] - Number of emails per unit when balancedByUnit is true
+   * @param {Function} [options.onProgress] - Optional progress callback ({ current, total, studentName, success })
+   * @returns {Promise<{ sent: number, failed: number, errors: Array }>}
+   */
+  async dispatchBatch({
+    campaignId,
+    organizationId,
+    batchSize = 20,
+    unitFilter = null,
+    balancedByUnit = false,
+    perUnitCount = 10,
+    onProgress = null
+  }) {
+    const ctx = await this.getDispatchContext(organizationId, campaignId);
+    let queueItems = [];
+
+    if (balancedByUnit) {
+      // Balanced distribution: take up to perUnitCount from each distinct unit
+      const { data: allPending, error: pErr } = await supabase
+        .from('campaign_queue')
+        .select('*')
+        .eq('organization_id', ctx.orgId)
+        .eq('campaign_id', ctx.campaign.id)
+        .eq('status', 'pending')
+        .order('created_at', { ascending: true })
+        .limit(200);
+
+      if (pErr) {
+        throw new Error(pErr.message || 'Erro ao carregar fila de disparo.');
+      }
+
+      if (allPending && allPending.length > 0) {
+        const byUnit = {};
+        allPending.forEach(it => {
+          const uKey = it.unit_name || 'Sem Unidade';
+          if (!byUnit[uKey]) byUnit[uKey] = [];
+          byUnit[uKey].push(it);
+        });
+
+        const selected = [];
+        const limitPerUnit = Number(perUnitCount) || 10;
+        Object.keys(byUnit).forEach(uKey => {
+          selected.push(...byUnit[uKey].slice(0, limitPerUnit));
+        });
+
+        queueItems = selected;
+      }
+    } else {
+      let query = supabase
+        .from('campaign_queue')
+        .select('*')
+        .eq('organization_id', ctx.orgId)
+        .eq('campaign_id', ctx.campaign.id)
+        .eq('status', 'pending')
+        .order('created_at', { ascending: true });
+
+      if (unitFilter && unitFilter !== 'all') {
+        query = query.ilike('unit_name', `%${unitFilter}%`);
+      }
+
+      const { data, error: qErr } = await query.limit(Number(batchSize) || 20);
+      if (qErr) {
+        throw new Error(qErr.message || 'Erro ao carregar fila de disparo.');
+      }
+      queueItems = data || [];
     }
 
     if (!queueItems || queueItems.length === 0) {
-      return { sent: 0, failed: 0, errors: [], message: 'Nenhum aluno pendente na fila para envio.' };
+      return { sent: 0, failed: 0, errors: [], message: 'Nenhum aluno pendente na fila para o filtro selecionado.' };
     }
-
-    const orgName = store.getActiveOrg()?.name || 'Garden Gold';
-    const baseUrl = typeof window !== 'undefined' ? window.location.origin : 'https://garden-experience-green.vercel.app';
 
     let sentCount = 0;
     let failedCount = 0;
@@ -84,78 +192,8 @@ export const campaignDispatchService = {
 
     for (let i = 0; i < queueItems.length; i++) {
       const item = queueItems[i];
-
-      // Match token for this student
-      let effectiveToken = defaultToken;
-      if (item.unit_id && tokenMapByUnitId[item.unit_id]) {
-        effectiveToken = tokenMapByUnitId[item.unit_id];
-      } else if (item.unit_name) {
-        const norm = item.unit_name.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
-        for (const [key, tok] of Object.entries(tokenMapByUnitName)) {
-          if (norm.includes(key) || key.includes(norm)) {
-            effectiveToken = tok;
-            break;
-          }
-        }
-      }
-
-      // Generate personalized survey link
-      const surveyUrl = `${baseUrl}/?token=${encodeURIComponent(effectiveToken)}&nome=${encodeURIComponent(item.student_name)}&email=${encodeURIComponent(item.student_email)}&telefone=${encodeURIComponent(item.student_phone || '')}&utm_source=email_campaign&utm_campaign=${encodeURIComponent(campaign.name || 'campanha')}`;
-
-      // Replace placeholders
-      const studentFirstName = item.student_name.split(' ')[0] || item.student_name;
-      const unitDisplay = item.unit_name || orgName;
-      const instructorDisplay = item.instructor_name || 'nossa equipe';
-
-      const subject = (campaign.subject_template || '{{student_name}}, sua opinião sobre a {{organization_name}}')
-        .replace(/\{\{organization_name\}\}/g, orgName)
-        .replace(/\{\{student_name\}\}/g, studentFirstName)
-        .replace(/\{\{unit_name\}\}/g, unitDisplay);
-
-      const rawBody = (campaign.body_template || 'Olá, {{student_name}}!\n\nQueremos garantir que você tenha a melhor experiência possível na unidade {{unit_name}}.\n\nDe 0 a 10, como você avalia sua experiência conosco?')
-        .replace(/\{\{student_name\}\}/g, studentFirstName)
-        .replace(/\{\{organization_name\}\}/g, orgName)
-        .replace(/\{\{unit_name\}\}/g, unitDisplay)
-        .replace(/\{\{instructor_name\}\}/g, instructorDisplay);
-
-      const fullMessage = `${rawBody}\n\n👉 Para responder, basta clicar no link abaixo (leva menos de 1 minuto):\n${surveyUrl}`;
-
       try {
-        await sendDirectCustomerEmail({
-          toEmail: item.student_email,
-          studentName: item.student_name,
-          subject,
-          message: fullMessage,
-          organizationId: orgId,
-          configOverride: emailConfig,
-        });
-
-        // Mark queue item as sent
-        await supabase
-          .from('campaign_queue')
-          .update({
-            status: 'sent',
-            sent_at: new Date().toISOString(),
-            survey_token: effectiveToken,
-            error_message: null,
-            updated_at: new Date().toISOString(),
-          })
-          .eq('id', item.id);
-
-        // Log communication safely
-        try {
-          await communicationRepository.saveCommunicationLog({
-            organization_id: orgId,
-            channel: 'email',
-            direction: 'outbound',
-            recipient: item.student_email,
-            subject,
-            body: `Disparo de pesquisa enviado para ${item.student_name} (${unitDisplay}). Link: ${surveyUrl}`,
-          });
-        } catch (logErr) {
-          console.warn('[dispatchBatch log warning]:', logErr);
-        }
-
+        await this._executeDispatchItem(item, ctx);
         sentCount++;
         if (onProgress) {
           onProgress({
@@ -166,19 +204,8 @@ export const campaignDispatchService = {
           });
         }
       } catch (sendErr) {
-        console.error(`[dispatchBatch error for ${item.student_email}]:`, sendErr);
         failedCount++;
         errors.push({ student: item.student_name, email: item.student_email, error: sendErr.message });
-
-        await supabase
-          .from('campaign_queue')
-          .update({
-            status: 'failed',
-            error_message: sendErr.message || 'Erro de envio',
-            updated_at: new Date().toISOString(),
-          })
-          .eq('id', item.id);
-
         if (onProgress) {
           onProgress({
             current: i + 1,
@@ -190,7 +217,7 @@ export const campaignDispatchService = {
         }
       }
 
-      // Small throttle between emails (e.g. 300ms) to ensure smooth sending
+      // Small throttle between emails (350ms) to ensure smooth sending
       if (i < queueItems.length - 1) {
         await new Promise(res => setTimeout(res, 350));
       }
@@ -202,5 +229,95 @@ export const campaignDispatchService = {
       total: queueItems.length,
       errors,
     };
+  },
+
+  /**
+   * Internal helper to execute email dispatch for a single queue item
+   */
+  async _executeDispatchItem(item, ctx) {
+    // 1. Match token for this student
+    let effectiveToken = ctx.defaultToken;
+    if (item.unit_id && ctx.tokenMapByUnitId[item.unit_id]) {
+      effectiveToken = ctx.tokenMapByUnitId[item.unit_id];
+    } else if (item.unit_name) {
+      const norm = item.unit_name.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+      for (const [key, tok] of Object.entries(ctx.tokenMapByUnitName)) {
+        if (norm.includes(key) || key.includes(norm)) {
+          effectiveToken = tok;
+          break;
+        }
+      }
+    }
+
+    // 2. Generate personalized survey link
+    const surveyUrl = `${ctx.baseUrl}/?token=${encodeURIComponent(effectiveToken)}&nome=${encodeURIComponent(item.student_name)}&email=${encodeURIComponent(item.student_email)}&telefone=${encodeURIComponent(item.student_phone || '')}&utm_source=email_campaign&utm_campaign=${encodeURIComponent(ctx.campaign.name || 'campanha')}`;
+
+    // 3. Format placeholders
+    const studentFirstName = item.student_name.split(' ')[0] || item.student_name;
+    const unitDisplay = item.unit_name || ctx.orgName;
+    const instructorDisplay = item.instructor_name || 'nossa equipe';
+
+    const subject = (ctx.campaign.subject_template || '{{student_name}}, sua opinião sobre a {{organization_name}}')
+      .replace(/\{\{organization_name\}\}/g, ctx.orgName)
+      .replace(/\{\{student_name\}\}/g, studentFirstName)
+      .replace(/\{\{unit_name\}\}/g, unitDisplay);
+
+    const rawBody = (ctx.campaign.body_template || 'Olá, {{student_name}}!\n\nQueremos garantir que você tenha a melhor experiência possível na unidade {{unit_name}}.\n\nDe 0 a 10, como você avalia sua experiência conosco?')
+      .replace(/\{\{student_name\}\}/g, studentFirstName)
+      .replace(/\{\{organization_name\}\}/g, ctx.orgName)
+      .replace(/\{\{unit_name\}\}/g, unitDisplay)
+      .replace(/\{\{instructor_name\}\}/g, instructorDisplay);
+
+    const fullMessage = `${rawBody}\n\n👉 Para responder, basta clicar no link abaixo (leva menos de 1 minuto):\n${surveyUrl}`;
+
+    try {
+      await sendDirectCustomerEmail({
+        toEmail: item.student_email,
+        studentName: item.student_name,
+        subject,
+        message: fullMessage,
+        organizationId: ctx.orgId,
+        configOverride: ctx.emailConfig,
+      });
+
+      // Mark queue item as sent
+      await supabase
+        .from('campaign_queue')
+        .update({
+          status: 'sent',
+          sent_at: new Date().toISOString(),
+          survey_token: effectiveToken,
+          error_message: null,
+          updated_at: new Date().toISOString(),
+        })
+        .eq('id', item.id);
+
+      // Log communication safely
+      try {
+        await communicationRepository.saveCommunicationLog({
+          organization_id: ctx.orgId,
+          channel: 'email',
+          direction: 'outbound',
+          recipient: item.student_email,
+          subject,
+          body: `Disparo de pesquisa enviado para ${item.student_name} (${unitDisplay}). Link: ${surveyUrl}`,
+        });
+      } catch (logErr) {
+        console.warn('[campaignDispatchService log warning]:', logErr);
+      }
+    } catch (sendErr) {
+      console.error(`[campaignDispatchService error for ${item.student_email}]:`, sendErr);
+
+      await supabase
+        .from('campaign_queue')
+        .update({
+          status: 'failed',
+          error_message: sendErr.message || 'Erro de envio',
+          updated_at: new Date().toISOString(),
+        })
+        .eq('id', item.id);
+
+      throw sendErr;
+    }
   }
 };

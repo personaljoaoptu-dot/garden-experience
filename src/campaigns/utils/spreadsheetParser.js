@@ -35,9 +35,23 @@ export function parseSpreadsheetText(rawText, options = {}) {
     return line.split(delimiter).map(cell => cell.trim().replace(/^["']|["']$/g, ''));
   });
 
-  // Check if first line is a title or table name (like "BOAS VINDAS BANDEIRANTES" or "Tabela_1")
+  // Check if first few lines contain a banner title or unit name (like "BOAS VINDAS BANDEIRANTES")
   let headerIndex = 0;
+  let detectedBannerUnit = '';
   for (let i = 0; i < Math.min(parsedGrid.length, 5); i++) {
+    const rawLine = parsedGrid[i].join(' ').toUpperCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+    if (!detectedBannerUnit) {
+      if (rawLine.includes('BANDEIRANTES')) {
+        detectedBannerUnit = 'Garden Gold Unidade 2 (Bandeirantes)';
+      } else if (rawLine.includes('JOQUEI')) {
+        detectedBannerUnit = 'Garden Gold Unidade 1 (Joquei)';
+      } else if (rawLine.includes('CORREGO')) {
+        detectedBannerUnit = 'Garden Gold Unidade 3 (Alto do Corrego)';
+      } else if (rawLine.includes('CIDADE NOVA')) {
+        detectedBannerUnit = 'Garden Gold Unidade 4 (Cidade Nova)';
+      }
+    }
+
     const row = parsedGrid[i].map(c => c.toLowerCase());
     const hasHeaderClues = row.some(cell => 
       cell.includes('aluno') || 
@@ -61,7 +75,7 @@ export function parseSpreadsheetText(rawText, options = {}) {
   const filteredOut = [];
   const invalidRows = [];
 
-  const defaultUnit = options.defaultUnit || '';
+  const defaultUnit = options.defaultUnit || detectedBannerUnit || '';
   const filterOnlyDone = options.filterOnlyDone !== false; // default true: only "FEITO"
 
   dataRows.forEach((row, idx) => {
@@ -110,6 +124,7 @@ export function parseSpreadsheetText(rawText, options = {}) {
   return {
     headers: rawHeaders,
     detectedColumns: columnMap,
+    detectedBannerUnit,
     totalFound: dataRows.length,
     validRows,
     filteredOut,
