@@ -665,20 +665,19 @@ export async function setupSurveyForm() {
 
         if (submittedScore >= 9) {
           if (tyIcon) tyIcon.textContent = '🌟';
-          if (tyTitle) tyTitle.textContent = 'Que alegria receber sua nota!';
-          if (tySub) tySub.textContent = `Ficamos muito felizes em saber que você ama a experiência na ${orgDisplayName}!`;
-          if (tyDetail) tyDetail.textContent = 'Nosso time trabalha todos os dias para entregar o melhor ambiente, estrutura e atendimento para você.';
+          if (tyTitle) tyTitle.textContent = 'Que alegria ter você conosco!';
+          if (tySub) tySub.textContent = `Ficamos muito felizes em saber que você ama treinar na ${orgDisplayName}!`;
+          if (tyDetail) tyDetail.textContent = 'Nosso compromisso é fazer do seu momento de treino a melhor parte do seu dia. Conte sempre com toda a nossa equipe! 💪✨';
         } else if (submittedScore >= 7) {
           if (tyIcon) tyIcon.textContent = '🙏';
           if (tyTitle) tyTitle.textContent = 'Muito obrigado pela sua avaliação!';
           if (tySub) tySub.textContent = 'Sua resposta foi registrada com sucesso.';
-          if (tyDetail) tyDetail.textContent = 'Vamos analisar suas sugestões com carinho para que sua próxima experiência conosco seja nota 10!';
+          if (tyDetail) tyDetail.textContent = 'Estamos em constante evolução e vamos usar suas observações para tornar sua experiência ainda melhor nos seus próximos treinos!';
         } else {
           if (tyIcon) tyIcon.textContent = '🤝';
-          if (tyTitle) tyTitle.textContent = 'Agradecemos sua sinceridade';
-          if (tySub) tySub.textContent = 'Sua avaliação já foi encaminhada com prioridade para nossa gestão.';
-          if (tyDetail) tyDetail.textContent = 'Levamos seu feedback muito a sério. Caso tenha deixado seu contato, nossa coordenação falará com você em breve para resolvermos qualquer ponto de insatisfação.';
-          if (tyPromBox) tyPromBox.style.display = 'none';
+          if (tyTitle) tyTitle.textContent = 'Agradecemos sua sinceridade e transparência';
+          if (tySub) tySub.textContent = 'Sua avaliação foi encaminhada com prioridade para a coordenação da sua unidade.';
+          if (tyDetail) tyDetail.textContent = 'Levamos seu feedback muito a sério. Nossa equipe já está atenta às suas observações para ajustar o que for necessário e garantir o padrão de excelência que você merece.';
         }
 
         // Trigger optional Detractor Webhook if configured & score <= 6

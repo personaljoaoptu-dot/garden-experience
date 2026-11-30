@@ -166,9 +166,14 @@ export const campaignDispatchService = {
     const surveyUrl = `${baseUrl}/?token=${encodeURIComponent(effectiveToken)}&nome=${encodeURIComponent(item.student_name)}&email=${encodeURIComponent(item.student_email)}&telefone=${encodeURIComponent(item.student_phone || '')}&utm_source=whatsapp_campaign`;
 
     const studentFirstName = item.student_name.split(' ')[0] || item.student_name;
-    const unitDisplay = item.unit_name || orgName;
+    let cleanUnitName = (item.unit_name || '')
+      .replace(/garden\s*gold/gi, '')
+      .replace(/^[\s—–-]+/, '')
+      .replace(/[()]/g, '')
+      .trim();
+    if (!cleanUnitName) cleanUnitName = orgName;
 
-    const message = `Olá, ${studentFirstName}! Tudo bem? 😊\n\nAqui é da *${orgName}* (${unitDisplay}).\nGostaríamos muito de saber como está sendo sua experiência conosco!\n\nLeva menos de 1 minuto para responder:\n👉 ${surveyUrl}\n\nSua opinião é fundamental para continuarmos melhorando! 🏋️`;
+    const message = `Olá, ${studentFirstName}! Tudo bem? 😃\n\nAqui é da equipe da *${orgName}*!\nQueremos muito saber como está sendo sua experiência na unidade *${cleanUnitName}*.\n\nCriamos uma avaliação rápida (leva menos de 1 minuto):\n👉 ${surveyUrl}\n\nSua opinião é o que nos move a entregar o melhor ambiente, estrutura e atendimento todos os dias.\n\nMuito obrigado e ótimos treinos! 💪✨`;
 
     let rawPhone = String(overridePhone || item.student_phone || '').replace(/\D/g, '');
     if (!rawPhone) {
