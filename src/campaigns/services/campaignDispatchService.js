@@ -137,19 +137,24 @@ export const campaignDispatchService = {
             status: 'sent',
             sent_at: new Date().toISOString(),
             survey_token: effectiveToken,
+            error_message: null,
             updated_at: new Date().toISOString(),
           })
           .eq('id', item.id);
 
-        // Log communication
-        await communicationRepository.logCommunication({
-          organization_id: orgId,
-          channel: 'email',
-          direction: 'outbound',
-          recipient: item.student_email,
-          subject,
-          body: `Disparo de pesquisa enviado para ${item.student_name} (${unitDisplay}). Link: ${surveyUrl}`,
-        });
+        // Log communication safely
+        try {
+          await communicationRepository.saveCommunicationLog({
+            organization_id: orgId,
+            channel: 'email',
+            direction: 'outbound',
+            recipient: item.student_email,
+            subject,
+            body: `Disparo de pesquisa enviado para ${item.student_name} (${unitDisplay}). Link: ${surveyUrl}`,
+          });
+        } catch (logErr) {
+          console.warn('[dispatchBatch log warning]:', logErr);
+        }
 
         sentCount++;
         if (onProgress) {

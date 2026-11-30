@@ -33,6 +33,10 @@ export const communicationRepository = {
   /**
    * Save a new communication log entry to Supabase
    */
+  async logCommunication(logData) {
+    return this.saveCommunicationLog(logData);
+  },
+
   async saveCommunicationLog(logData) {
     try {
       if (!logData || !logData.organization_id) {
