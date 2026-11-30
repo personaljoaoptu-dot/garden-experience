@@ -163,9 +163,14 @@ export const campaignDispatchService = {
       }
     }
 
-    const surveyUrl = `${baseUrl}/?token=${encodeURIComponent(effectiveToken)}&nome=${encodeURIComponent(item.student_name)}&email=${encodeURIComponent(item.student_email)}&telefone=${encodeURIComponent(item.student_phone || '')}&utm_source=whatsapp_campaign`;
+    const cleanStudentName = (item.student_name || '').trim();
+    const cleanStudentEmail = (item.student_email || '').trim();
+    const cleanStudentPhone = (item.student_phone || '').trim();
 
-    const studentFirstName = item.student_name.split(' ')[0] || item.student_name;
+    // Clean URL params (encoded cleanly once as part of the overall message URI)
+    const surveyUrl = `${baseUrl}/?token=${effectiveToken}&nome=${cleanStudentName}&email=${cleanStudentEmail}&telefone=${cleanStudentPhone}&utm_source=whatsapp`;
+
+    const studentFirstName = cleanStudentName.split(' ')[0] || cleanStudentName;
     let cleanUnitName = (item.unit_name || '')
       .replace(/garden\s*gold/gi, '')
       .replace(/^[\s—–-]+/, '')
@@ -173,7 +178,7 @@ export const campaignDispatchService = {
       .trim();
     if (!cleanUnitName) cleanUnitName = orgName;
 
-    const message = `Olá, ${studentFirstName}! Tudo bem? 😃\n\nAqui é da equipe da *${orgName}*!\nQueremos muito saber como está sendo sua experiência na unidade *${cleanUnitName}*.\n\nCriamos uma avaliação rápida (leva menos de 1 minuto):\n👉 ${surveyUrl}\n\nSua opinião é o que nos move a entregar o melhor ambiente, estrutura e atendimento todos os dias.\n\nMuito obrigado e ótimos treinos! 💪✨`;
+    const message = `Olá, ${studentFirstName}! Tudo bem? 😃\n\nAqui é da equipe da *${orgName}*!\nQueremos muito saber como está sendo sua experiência na unidade *${cleanUnitName}*.\n\nCriamos uma avaliação rápida (leva menos de 1 minuto):\n🔗 ${surveyUrl}\n\nSua opinião é o que nos move a entregar o melhor ambiente, estrutura e atendimento todos os dias.\n\nMuito obrigado e ótimos treinos! 💪✨`;
 
     let rawPhone = String(overridePhone || item.student_phone || '').replace(/\D/g, '');
     if (!rawPhone) {
@@ -183,7 +188,8 @@ export const campaignDispatchService = {
       rawPhone = `55${rawPhone}`;
     }
 
-    const waUrl = `https://wa.me/${rawPhone}?text=${encodeURIComponent(message)}`;
+    // Direct WhatsApp API deep-link (avoids wa.me 302 redirect UTF-8 emoji corruption)
+    const waUrl = `https://api.whatsapp.com/send?phone=${rawPhone}&text=${encodeURIComponent(message)}`;
     if (typeof window !== 'undefined') {
       window.open(waUrl, '_blank', 'noopener,noreferrer');
     }
