@@ -464,14 +464,51 @@ export async function setupSurveyForm() {
     if (emailEl && savedDraft.email) emailEl.value = savedDraft.email;
     if (phoneEl && savedDraft.phone) phoneEl.value = savedDraft.phone;
     if (commentEl && savedDraft.comment) commentEl.value = savedDraft.comment;
+  }
 
-    // Prefill from campaign URL params if not already set by draft
-    const prefilledName = urlParams.get('nome') || urlParams.get('name');
-    const prefilledEmail = urlParams.get('email');
-    const prefilledPhone = urlParams.get('telefone') || urlParams.get('phone');
-    if (nameEl && !nameEl.value && prefilledName) nameEl.value = decodeURIComponent(prefilledName);
-    if (emailEl && !emailEl.value && prefilledEmail) emailEl.value = decodeURIComponent(prefilledEmail);
-    if (phoneEl && !phoneEl.value && prefilledPhone) phoneEl.value = decodeURIComponent(prefilledPhone);
+  // Prefill from campaign URL params (?nome=...&email=...&telefone=...) on first access or if empty
+  const nameEl = document.getElementById('inputStudentName');
+  const emailEl = document.getElementById('inputStudentEmail');
+  const phoneEl = document.getElementById('inputStudentPhone');
+
+  const prefilledName = urlParams.get('nome') || urlParams.get('name');
+  const prefilledEmail = urlParams.get('email');
+  const prefilledPhone = urlParams.get('telefone') || urlParams.get('phone');
+
+  if (nameEl && (!nameEl.value || !nameEl.value.trim()) && prefilledName) {
+    try {
+      nameEl.value = decodeURIComponent(prefilledName.replace(/\+/g, ' '));
+    } catch (_) {
+      nameEl.value = prefilledName;
+    }
+  }
+
+  if (emailEl && (!emailEl.value || !emailEl.value.trim()) && prefilledEmail) {
+    try {
+      emailEl.value = decodeURIComponent(prefilledEmail.replace(/\+/g, ' '));
+    } catch (_) {
+      emailEl.value = prefilledEmail;
+    }
+  }
+
+  if (phoneEl && (!phoneEl.value || !phoneEl.value.trim()) && prefilledPhone) {
+    try {
+      const rawPhone = decodeURIComponent(prefilledPhone.replace(/\+/g, ' '));
+      const v = rawPhone.replace(/\D/g, '').slice(0, 11);
+      if (v.length > 10) {
+        phoneEl.value = v.replace(/^(\d{2})(\d{5})(\d{4})$/, '($1) $2-$3');
+      } else if (v.length > 5) {
+        phoneEl.value = v.replace(/^(\d{2})(\d{4})(\d{0,4})$/, '($1) $2-$3');
+      } else {
+        phoneEl.value = rawPhone;
+      }
+    } catch (_) {
+      phoneEl.value = prefilledPhone;
+    }
+  }
+
+  if (prefilledName || prefilledEmail || prefilledPhone) {
+    saveSurveyDraft(tokenFromUrl);
   }
 
   // 3. Form Submit Handler
