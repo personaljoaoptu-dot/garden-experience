@@ -1,6 +1,7 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert';
 import { parseSpreadsheetText } from '../src/campaigns/utils/spreadsheetParser.js';
+import { matchesCampaignUnit, buildCampaignUnitOptions, computeQueueStats } from '../src/campaigns/utils/campaignUnitFilter.js';
 
 describe('Campaigns & Spreadsheet Parser Suite', () => {
   it('1. Parses Google Sheets TSV format with headers from user screenshot', () => {
@@ -116,5 +117,56 @@ describe('Campaigns & Spreadsheet Parser Suite', () => {
     assert.strictEqual(first.status_contact, 'AGUARDANDO');
     assert.strictEqual(first.unit_name, 'Cidade Nova');
     assert.ok(first.student_email.includes('@gardengold.com.br'));
+  });
+
+  it('7. Filters campaign queue items accurately by unit 1, 2, 3, 4 or all without cross-matching', () => {
+    const units = [
+      { id: 'u1', code: 'JOQUEI', name: 'Garden Gold Unidade 1 (Joquei)' },
+      { id: 'u2', code: 'BANDEIRANTES', name: 'Garden Gold Unidade 2 (Bandeirantes)' },
+      { id: 'u3', code: 'ALTO_CORREGO', name: 'Garden Gold Unidade 3 (Alto do Corrego)' },
+      { id: 'u4', code: 'CIDADE_NOVA', name: 'Garden Gold Unidade 4 (Cidade Nova)' }
+    ];
+
+    const items = [
+      { id: '1', student_name: 'Aluno U1', unit_name: 'Garden Gold Unidade 1 (Joquei)', status: 'responded' },
+      { id: '2', student_name: 'Aluno U2', unit_name: 'Bandeirantes', status: 'pending' },
+      { id: '3', student_name: 'Aluno U3 A', unit_name: 'Garden Gold Unidade 3 (Alto do Corrego)', status: 'pending' },
+      { id: '4', student_name: 'Aluno U3 B', unit_name: 'Alto do Córrego', status: 'sent' },
+      { id: '5', student_name: 'Aluno U4', unit_name: 'Garden Gold Unidade 4 (Cidade Nova)', status: 'pending' }
+    ];
+
+    assert.strictEqual(items.filter(it => matchesCampaignUnit(it, 'all', units)).length, 5);
+    assert.strictEqual(items.filter(it => matchesCampaignUnit(it, 'Garden Gold Unidade 1 (Joquei)', units)).length, 1);
+    assert.strictEqual(items.filter(it => matchesCampaignUnit(it, 'Garden Gold Unidade 2 (Bandeirantes)', units)).length, 1);
+    assert.strictEqual(items.filter(it => matchesCampaignUnit(it, 'Garden Gold Unidade 3 (Alto do Corrego)', units)).length, 2);
+    assert.strictEqual(items.filter(it => matchesCampaignUnit(it, 'Garden Gold Unidade 4 (Cidade Nova)', units)).length, 1);
+
+    // Matching by unit code from global header selector works too
+    assert.strictEqual(items.filter(it => matchesCampaignUnit(it, 'ALTO_CORREGO', units)).length, 2);
+
+    const { totalCount, options } = buildCampaignUnitOptions(units, items);
+    assert.strictEqual(totalCount, 5);
+    assert.strictEqual(options.length, 4);
+    assert.strictEqual(options[0].count, 1);
+    assert.strictEqual(options[1].count, 1);
+    assert.strictEqual(options[2].count, 2);
+    assert.strictEqual(options[3].count, 1);
+  });
+
+  it('8. Computes accurate per-unit KPI stats for filtered queue items', () => {
+    const today = new Date().toISOString();
+    const u3Items = [
+      { id: 'a', status: 'pending', sent_at: null },
+      { id: 'b', status: 'sent', sent_at: today },
+      { id: 'c', status: 'responded', sent_at: today }
+    ];
+
+    const stats = computeQueueStats(u3Items);
+    assert.strictEqual(stats.total, 3);
+    assert.strictEqual(stats.pending, 1);
+    assert.strictEqual(stats.sent, 1);
+    assert.strictEqual(stats.responded, 1);
+    assert.strictEqual(stats.sentToday, 2);
+    assert.strictEqual(stats.totalDelivered, 2);
   });
 });

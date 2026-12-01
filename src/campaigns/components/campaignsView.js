@@ -12,16 +12,34 @@ import { validateEmail, validateFullName } from '../../core/utils/validators.js'
 import { campaignsRepository } from '../repositories/campaignsRepository.js';
 import { campaignDispatchService } from '../services/campaignDispatchService.js';
 import { parseSpreadsheetText } from '../utils/spreadsheetParser.js';
+import { matchesCampaignUnit, buildCampaignUnitOptions, computeQueueStats } from '../utils/campaignUnitFilter.js';
 
 let activeCampaign = null;
 let queueItems = [];
 let currentFilter = 'all';
+let currentUnitFilter = 'all';
 let searchQuery = '';
 let isDispatching = false;
 let parsedPreviewResult = null;
 let campaignRealtimeChannel = null;
 let campaignPollingTimer = null;
 let isRefreshingData = false;
+let globalHeaderUnitListenerBound = false;
+
+function getUnitFilteredItems() {
+  const units = store.UNITS || [];
+  return queueItems.filter(item => matchesCampaignUnit(item, currentUnitFilter, units));
+}
+
+function renderUnitSelectOptionsHtml() {
+  const { totalCount, options } = buildCampaignUnitOptions(store.UNITS || [], queueItems);
+  const allOpt = `<option value="all" ${currentUnitFilter === 'all' ? 'selected' : ''}>🏢 Todas as Unidades (${totalCount})</option>`;
+  const unitOpts = options.map(opt => {
+    const selected = opt.value === currentUnitFilter ? 'selected' : '';
+    return `<option value="${escapeHtml(opt.value)}" ${selected}>🏢 ${escapeHtml(opt.label)} (${opt.count})</option>`;
+  }).join('');
+  return allOpt + unitOpts;
+}
 
 export async function renderCampaignsView() {
   const container = document.getElementById('campaignsContainer');
@@ -35,8 +53,12 @@ export async function renderCampaignsView() {
   const campId = activeCampaign?.id;
 
   // 2. Fetch stats and queue
-  const stats = await campaignsRepository.fetchQueueStats(orgId, campId);
+  const allStats = await campaignsRepository.fetchQueueStats(orgId, campId);
   queueItems = await campaignsRepository.fetchQueue({ organizationId: orgId, campaignId: campId });
+
+  // Compute displayed KPI/tab stats for currently selected unit (or all)
+  const unitFilteredItems = getUnitFilteredItems();
+  const stats = currentUnitFilter === 'all' ? allStats : computeQueueStats(unitFilteredItems);
 
   // 3. Render HTML
   container.innerHTML = `
@@ -138,8 +160,8 @@ export async function renderCampaignsView() {
             <input type="number" id="inputBatchSize" value="10" min="1" max="100" style="width:65px; padding:0.4rem 0.5rem; background:rgba(0,0,0,0.3); border:1px solid rgba(255,255,255,0.15); border-radius:6px; color:#fff; text-align:center; font-weight:700; font-size:0.88rem;">
           </div>
 
-          <button type="button" id="btnDispatchBatch" class="btn-primary-gold" ${stats.pending === 0 ? 'disabled' : ''} style="padding:0.55rem 1.25rem; font-weight:800; font-size:0.88rem; box-shadow:0 4px 14px rgba(212,175,55,0.25);">
-            🚀 Disparar Lote Selecionado (${stats.pending} pendentes)
+          <button type="button" id="btnDispatchBatch" class="btn-primary-gold" ${allStats.pending === 0 ? 'disabled' : ''} style="padding:0.55rem 1.25rem; font-weight:800; font-size:0.88rem; box-shadow:0 4px 14px rgba(212,175,55,0.25);">
+            🚀 Disparar Lote Selecionado (${allStats.pending} pendentes)
           </button>
         </div>
       </div>
@@ -161,23 +183,32 @@ export async function renderCampaignsView() {
       <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:0.75rem; margin-bottom:1rem;">
         <!-- Filter Tabs -->
         <div style="display:flex; gap:0.4rem; flex-wrap:wrap;" id="campFilterTabs">
-          <button type="button" class="btn-outline-gold btn-sm active" data-filter="all" style="font-size:0.75rem; padding:0.3rem 0.65rem;">
-            Todas (<span id="tabCountAll">${queueItems.length}</span>)
+          <button type="button" class="btn-outline-gold btn-sm ${currentFilter === 'all' ? 'active' : ''}" data-filter="all" style="font-size:0.75rem; padding:0.3rem 0.65rem;">
+            Todas (<span id="tabCountAll">${unitFilteredItems.length}</span>)
           </button>
-          <button type="button" class="btn-outline-gold btn-sm" data-filter="pending" style="font-size:0.75rem; padding:0.3rem 0.65rem;">
+          <button type="button" class="btn-outline-gold btn-sm ${currentFilter === 'pending' ? 'active' : ''}" data-filter="pending" style="font-size:0.75rem; padding:0.3rem 0.65rem;">
             ⏳ Pendentes (<span id="tabCountPending">${stats.pending}</span>)
           </button>
-          <button type="button" class="btn-outline-gold btn-sm" data-filter="sent" style="font-size:0.75rem; padding:0.3rem 0.65rem;">
+          <button type="button" class="btn-outline-gold btn-sm ${currentFilter === 'sent' ? 'active' : ''}" data-filter="sent" style="font-size:0.75rem; padding:0.3rem 0.65rem;">
             🚀 Enviadas (<span id="tabCountSent">${stats.sent}</span>)
           </button>
-          <button type="button" class="btn-outline-gold btn-sm" data-filter="responded" style="font-size:0.75rem; padding:0.3rem 0.65rem;">
+          <button type="button" class="btn-outline-gold btn-sm ${currentFilter === 'responded' ? 'active' : ''}" data-filter="responded" style="font-size:0.75rem; padding:0.3rem 0.65rem;">
             ✅ Respondidas (<span id="tabCountResponded">${stats.responded}</span>)
           </button>
         </div>
 
-        <!-- Search Bar -->
-        <div style="position:relative; min-width:240px;">
-          <input type="text" id="inputCampSearch" placeholder="Buscar por aluno, e-mail, instrutor, plano..." class="text-input" style="padding:0.4rem 0.8rem; font-size:0.8rem; border-radius:8px;">
+        <!-- Unit Selector & Search Bar -->
+        <div style="display:flex; align-items:center; gap:0.6rem; flex-wrap:wrap;">
+          <div style="display:flex; align-items:center; gap:0.4rem;">
+            <label for="selectCampUnitFilter" style="font-size:0.78rem; font-weight:600; color:var(--gold-primary); white-space:nowrap;">Unidade:</label>
+            <select id="selectCampUnitFilter" style="padding:0.42rem 0.75rem; background:rgba(0,0,0,0.45); border:1px solid rgba(212,175,55,0.4); border-radius:8px; color:#fff; font-size:0.8rem; font-weight:600; min-width:215px; cursor:pointer;">
+              ${renderUnitSelectOptionsHtml()}
+            </select>
+          </div>
+
+          <div style="position:relative; min-width:220px;">
+            <input type="text" id="inputCampSearch" value="${escapeHtml(searchQuery)}" placeholder="Buscar por aluno, e-mail, instrutor, plano..." class="text-input" style="padding:0.4rem 0.8rem; font-size:0.8rem; border-radius:8px;">
+          </div>
         </div>
       </div>
 
@@ -198,7 +229,6 @@ export async function renderCampaignsView() {
             </tr>
           </thead>
           <tbody id="campQueueTableBody">
-            ${renderQueueRows(queueItems)}
           </tbody>
         </table>
       </div>
@@ -473,6 +503,7 @@ export async function renderCampaignsView() {
   `;
 
   attachCampaignHandlers();
+  filterAndRenderTable();
   initSpreadsheetGrid(5); // Start with 5 clean rows ready to type
   setupCampaignRealtimeSubscription(orgId);
   startCampaignPollingTimer();
@@ -585,6 +616,18 @@ function addMoreGridRows(count = 3) {
 
 function renderQueueRows(items) {
   if (!items || items.length === 0) {
+    if (queueItems.length > 0) {
+      return `
+        <tr>
+          <td colspan="9" style="text-align:center; padding:2.5rem 1rem; color:var(--text-muted);">
+            Nenhum aluno encontrado para esta unidade ou filtro selecionado.<br>
+            <span style="font-size:0.78rem; color:var(--gold-primary); margin-top:0.35rem; display:inline-block;">
+              Tente selecionar <strong>"Todas as Unidades"</strong> ou alterar a aba de status / busca acima.
+            </span>
+          </td>
+        </tr>
+      `;
+    }
     return `
       <tr>
         <td colspan="9" style="text-align:center; padding:2.5rem 1rem; color:var(--text-muted);">
@@ -1262,6 +1305,36 @@ function attachCampaignHandlers() {
     });
   });
 
+  // Unit Filter Selector
+  document.getElementById('selectCampUnitFilter')?.addEventListener('change', (e) => {
+    currentUnitFilter = e.target.value || 'all';
+    updateStatsUiForCurrentUnit();
+    filterAndRenderTable();
+  });
+
+  // Sync with global header unit selector (#filterUnit) if user changes it
+  if (!globalHeaderUnitListenerBound) {
+    const globalFilterUnit = document.getElementById('filterUnit');
+    if (globalFilterUnit) {
+      globalHeaderUnitListenerBound = true;
+      globalFilterUnit.addEventListener('change', () => {
+        const container = document.getElementById('campaignsContainer');
+        if (!container || container.offsetParent === null) return;
+        const val = globalFilterUnit.value || 'all';
+        if (val === 'all') {
+          currentUnitFilter = 'all';
+        } else {
+          const matched = (store.UNITS || []).find(u => u.code === val || String(u.id) === String(val) || u.name === val);
+          currentUnitFilter = matched ? matched.name : val;
+        }
+        const campUnitSelect = document.getElementById('selectCampUnitFilter');
+        if (campUnitSelect) campUnitSelect.value = currentUnitFilter;
+        updateStatsUiForCurrentUnit();
+        filterAndRenderTable();
+      });
+    }
+  }
+
   // Search Input
   document.getElementById('inputCampSearch')?.addEventListener('input', (e) => {
     searchQuery = (e.target.value || '').toLowerCase().trim();
@@ -1334,11 +1407,69 @@ function attachCampaignHandlers() {
   });
 }
 
+function updateStatsUiForCurrentUnit(allStatsOverride = null) {
+  const allStats = allStatsOverride || computeQueueStats(queueItems);
+  const unitItems = getUnitFilteredItems();
+  const displayStats = currentUnitFilter === 'all' ? allStats : computeQueueStats(unitItems);
+
+  // Smoothly update KPI metric cards for the selected unit (or all)
+  const elTotal = document.getElementById('kpiCampTotal');
+  if (elTotal) elTotal.textContent = displayStats.total;
+
+  const elPending = document.getElementById('kpiCampPending');
+  if (elPending) elPending.textContent = displayStats.pending;
+
+  const elSentToday = document.getElementById('kpiCampSentToday');
+  if (elSentToday) elSentToday.textContent = displayStats.sentToday;
+
+  const elSent = document.getElementById('kpiCampSent');
+  if (elSent) elSent.textContent = displayStats.totalDelivered || (displayStats.sent + displayStats.responded);
+
+  const elResponded = document.getElementById('kpiCampResponded');
+  if (elResponded) {
+    elResponded.textContent = displayStats.responded;
+    const convParent = elResponded.nextElementSibling;
+    if (convParent) {
+      const totalDelivered = displayStats.sent + displayStats.responded;
+      convParent.textContent = totalDelivered > 0
+        ? `${Math.round((displayStats.responded / totalDelivered) * 100)}% conversão`
+        : '0% conversão';
+    }
+  }
+
+  // Update batch dispatch button with overall pending count
+  const btnBatch = document.getElementById('btnDispatchBatch');
+  if (btnBatch && !isDispatching) {
+    btnBatch.disabled = allStats.pending === 0;
+    btnBatch.textContent = `🚀 Disparar Lote Selecionado (${allStats.pending} pendentes)`;
+  }
+
+  // Update filter tab badge counts for the selected unit
+  const tAll = document.getElementById('tabCountAll');
+  if (tAll) tAll.textContent = unitItems.length;
+
+  const tPend = document.getElementById('tabCountPending');
+  if (tPend) tPend.textContent = displayStats.pending;
+
+  const tSent = document.getElementById('tabCountSent');
+  if (tSent) tSent.textContent = displayStats.sent;
+
+  const tResp = document.getElementById('tabCountResponded');
+  if (tResp) tResp.textContent = displayStats.responded;
+
+  // Refresh unit selector options counts without losing selected value
+  const unitSelect = document.getElementById('selectCampUnitFilter');
+  if (unitSelect) {
+    unitSelect.innerHTML = renderUnitSelectOptionsHtml();
+    unitSelect.value = currentUnitFilter;
+  }
+}
+
 function filterAndRenderTable() {
   const tbody = document.getElementById('campQueueTableBody');
   if (!tbody) return;
 
-  let filtered = queueItems;
+  let filtered = getUnitFilteredItems();
 
   if (currentFilter !== 'all') {
     filtered = filtered.filter(item => item.status === currentFilter);
@@ -1383,59 +1514,17 @@ export async function refreshQueueDataOnly(silent = false) {
       refreshIcon.style.animation = 'spin 0.8s linear infinite';
     }
 
-    const [stats, freshQueue] = await Promise.all([
+    const [allStats, freshQueue] = await Promise.all([
       campaignsRepository.fetchQueueStats(orgId, campId),
       campaignsRepository.fetchQueue({ organizationId: orgId, campaignId: campId })
     ]);
 
     queueItems = freshQueue || [];
 
-    // Smoothly update KPI metric cards
-    const elTotal = document.getElementById('kpiCampTotal');
-    if (elTotal) elTotal.textContent = stats.total;
+    // Update KPI cards, tab counts, and unit selector counts preserving currentUnitFilter
+    updateStatsUiForCurrentUnit(allStats);
 
-    const elPending = document.getElementById('kpiCampPending');
-    if (elPending) elPending.textContent = stats.pending;
-
-    const elSentToday = document.getElementById('kpiCampSentToday');
-    if (elSentToday) elSentToday.textContent = stats.sentToday;
-
-    const elSent = document.getElementById('kpiCampSent');
-    if (elSent) elSent.textContent = stats.totalDelivered || (stats.sent + stats.responded);
-
-    const elResponded = document.getElementById('kpiCampResponded');
-    if (elResponded) {
-      elResponded.textContent = stats.responded;
-      const convParent = elResponded.nextElementSibling;
-      if (convParent) {
-        const totalDelivered = stats.sent + stats.responded;
-        convParent.textContent = totalDelivered > 0 
-          ? `${Math.round((stats.responded / totalDelivered) * 100)}% conversão` 
-          : '0% conversão';
-      }
-    }
-
-    // Update batch dispatch button
-    const btnBatch = document.getElementById('btnDispatchBatch');
-    if (btnBatch && !isDispatching) {
-      btnBatch.disabled = stats.pending === 0;
-      btnBatch.textContent = `🚀 Disparar Lote Selecionado (${stats.pending} pendentes)`;
-    }
-
-    // Update filter tab badge counts
-    const tAll = document.getElementById('tabCountAll');
-    if (tAll) tAll.textContent = queueItems.length;
-
-    const tPend = document.getElementById('tabCountPending');
-    if (tPend) tPend.textContent = stats.pending;
-
-    const tSent = document.getElementById('tabCountSent');
-    if (tSent) tSent.textContent = stats.sent;
-
-    const tResp = document.getElementById('tabCountResponded');
-    if (tResp) tResp.textContent = stats.responded;
-
-    // Filter and update table rows without losing user search or current filter
+    // Filter and update table rows without losing user unit filter, status tab, or search
     filterAndRenderTable();
   } catch (err) {
     console.warn('[refreshQueueDataOnly error]:', err);
