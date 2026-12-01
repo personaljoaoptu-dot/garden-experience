@@ -12,12 +12,13 @@ import { validateEmail, validateFullName } from '../../core/utils/validators.js'
 import { campaignsRepository } from '../repositories/campaignsRepository.js';
 import { campaignDispatchService } from '../services/campaignDispatchService.js';
 import { parseSpreadsheetText } from '../utils/spreadsheetParser.js';
-import { matchesCampaignUnit, buildCampaignUnitOptions, computeQueueStats } from '../utils/campaignUnitFilter.js';
+import { matchesCampaignUnit, buildCampaignUnitOptions, computeQueueStats, sortQueueItemsByDate } from '../utils/campaignUnitFilter.js';
 
 let activeCampaign = null;
 let queueItems = [];
 let currentFilter = 'all';
 let currentUnitFilter = 'all';
+let currentDateSort = 'asc';
 let searchQuery = '';
 let isDispatching = false;
 let parsedPreviewResult = null;
@@ -222,7 +223,9 @@ export async function renderCampaignsView() {
               <th style="padding:0.6rem 0.75rem;">E-mail / Telefone</th>
               <th style="padding:0.6rem 0.75rem;">Unidade</th>
               <th style="padding:0.6rem 0.75rem;">Instrutor</th>
-              <th style="padding:0.6rem 0.75rem;">Data</th>
+              <th id="thSortCampDate" style="padding:0.6rem 0.75rem; cursor:pointer; user-select:none; color:var(--gold-primary); white-space:nowrap;" title="Clique para alternar entre datas mais antigas e mais recentes">
+                Data <span id="campDateSortIcon">${currentDateSort === 'asc' ? '▲' : '▼'}</span>
+              </th>
               <th style="padding:0.6rem 0.75rem; text-align:center;">Status</th>
               <th style="padding:0.6rem 0.75rem;">Data Envio</th>
               <th style="padding:0.6rem 0.75rem; text-align:center;">Ações</th>
@@ -1512,6 +1515,14 @@ function attachCampaignHandlers() {
     filterAndRenderTable();
   });
 
+  // Sort by Date Column Header Toggle
+  document.getElementById('thSortCampDate')?.addEventListener('click', () => {
+    currentDateSort = currentDateSort === 'asc' ? 'desc' : 'asc';
+    const iconEl = document.getElementById('campDateSortIcon');
+    if (iconEl) iconEl.textContent = currentDateSort === 'asc' ? '▲' : '▼';
+    filterAndRenderTable();
+  });
+
   // Queue Table Item Handlers (Send Single, Send WhatsApp & Delete)
   document.getElementById('campQueueTableBody')?.addEventListener('click', async (e) => {
     const sendBtn = e.target.closest('.btn-send-single-item');
@@ -1698,7 +1709,8 @@ function filterAndRenderTable() {
     });
   }
 
-  tbody.innerHTML = renderQueueRows(filtered);
+  const sorted = sortQueueItemsByDate(filtered, currentDateSort);
+  tbody.innerHTML = renderQueueRows(sorted);
 }
 
 /**

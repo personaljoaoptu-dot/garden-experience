@@ -1,7 +1,7 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert';
 import { parseSpreadsheetText } from '../src/campaigns/utils/spreadsheetParser.js';
-import { matchesCampaignUnit, buildCampaignUnitOptions, computeQueueStats } from '../src/campaigns/utils/campaignUnitFilter.js';
+import { matchesCampaignUnit, buildCampaignUnitOptions, computeQueueStats, sortQueueItemsByDate } from '../src/campaigns/utils/campaignUnitFilter.js';
 
 describe('Campaigns & Spreadsheet Parser Suite', () => {
   it('1. Parses Google Sheets TSV format with headers from user screenshot', () => {
@@ -168,5 +168,36 @@ describe('Campaigns & Spreadsheet Parser Suite', () => {
     assert.strictEqual(stats.responded, 1);
     assert.strictEqual(stats.sentToday, 2);
     assert.strictEqual(stats.totalDelivered, 2);
+  });
+
+  it('9. Sorts queue items chronologically by onboarding_date with undated rows at the bottom', () => {
+    const items = [
+      { id: '1', student_name: 'Fernando', onboarding_date: '2026-11-23' },
+      { id: '2', student_name: 'Sem Data', onboarding_date: null },
+      { id: '3', student_name: 'Caroline', onboarding_date: '2026-11-16' },
+      { id: '4', student_name: 'Maria', onboarding_date: '2026-11-17' },
+      { id: '5', student_name: 'Gabriel', onboarding_date: '2026-11-17' },
+      { id: '6', student_name: 'Anne', onboarding_date: '2026-11-24' }
+    ];
+
+    const asc = sortQueueItemsByDate(items, 'asc');
+    assert.deepStrictEqual(asc.map(i => i.student_name), [
+      'Caroline', // 16/11
+      'Gabriel',  // 17/11 (alphabetical before Maria)
+      'Maria',    // 17/11
+      'Fernando', // 23/11
+      'Anne',     // 24/11
+      'Sem Data'  // null always at bottom
+    ]);
+
+    const desc = sortQueueItemsByDate(items, 'desc');
+    assert.deepStrictEqual(desc.map(i => i.student_name), [
+      'Anne',     // 24/11
+      'Fernando', // 23/11
+      'Gabriel',  // 17/11
+      'Maria',    // 17/11
+      'Caroline', // 16/11
+      'Sem Data'  // null always at bottom
+    ]);
   });
 });

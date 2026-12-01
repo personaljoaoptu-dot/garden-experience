@@ -173,7 +173,7 @@ export const campaignsRepository = {
   /**
    * Fetch queue items with optional filters
    */
-  async fetchQueue({ campaignId, organizationId, status, limit = 50, offset = 0 }) {
+  async fetchQueue({ campaignId, organizationId, status, limit = 500, offset = 0 }) {
     const orgId = organizationId || store.activeOrgId;
     if (!orgId) return [];
 
@@ -187,7 +187,8 @@ export const campaignsRepository = {
       if (status && status !== 'all') query = query.eq('status', status);
 
       const { data, error } = await query
-        .order('created_at', { ascending: false })
+        .order('onboarding_date', { ascending: true, nullsFirst: false })
+        .order('student_name', { ascending: true })
         .range(offset, offset + limit - 1);
 
       if (error) {

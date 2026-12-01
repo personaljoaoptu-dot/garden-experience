@@ -172,3 +172,32 @@ export function computeQueueStats(items = []) {
     totalDelivered
   };
 }
+
+/**
+ * Sorts campaign queue items chronologically by onboarding_date.
+ * Items without a date always appear at the bottom.
+ * Ties on the same date are broken alphabetically by student_name.
+ * @param {Array} items
+ * @param {'asc'|'desc'} direction - 'asc' (oldest first) or 'desc' (newest first)
+ */
+export function sortQueueItemsByDate(items = [], direction = 'asc') {
+  const list = Array.isArray(items) ? [...items] : [];
+  const dir = direction === 'desc' ? -1 : 1;
+
+  return list.sort((a, b) => {
+    const dateA = a?.onboarding_date ? String(a.onboarding_date).slice(0, 10) : '';
+    const dateB = b?.onboarding_date ? String(b.onboarding_date).slice(0, 10) : '';
+
+    if (!dateA && !dateB) {
+      return (a?.student_name || '').localeCompare(b?.student_name || '', 'pt-BR');
+    }
+    if (!dateA) return 1;
+    if (!dateB) return -1;
+
+    if (dateA !== dateB) {
+      return dateA.localeCompare(dateB) * dir;
+    }
+
+    return (a?.student_name || '').localeCompare(b?.student_name || '', 'pt-BR');
+  });
+}
