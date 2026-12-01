@@ -99,15 +99,22 @@ export const campaignsRepository = {
     }
 
     try {
-      // 1. Check existing emails in this organization's queue to prevent duplicates
-      const emailsToCheck = records.map(r => r.student_email.toLowerCase().trim());
-      const { data: existingRows } = await supabase
-        .from('campaign_queue')
-        .select('student_email')
-        .eq('organization_id', organizationId)
-        .in('student_email', emailsToCheck);
+      // 1. Check existing emails in this organization's queue in safe chunks of 200
+      const emailsToCheck = [...new Set(records.map(r => r.student_email.toLowerCase().trim()))];
+      const existingSet = new Set();
 
-      const existingSet = new Set((existingRows || []).map(r => r.student_email.toLowerCase().trim()));
+      for (let i = 0; i < emailsToCheck.length; i += 200) {
+        const emailChunk = emailsToCheck.slice(i, i + 200);
+        const { data: existingRows } = await supabase
+          .from('campaign_queue')
+          .select('student_email')
+          .eq('organization_id', organizationId)
+          .in('student_email', emailChunk);
+
+        (existingRows || []).forEach(r => {
+          if (r?.student_email) existingSet.add(r.student_email.toLowerCase().trim());
+        });
+      }
 
       // 2. Filter out duplicates
       const newRecords = [];
@@ -141,7 +148,7 @@ export const campaignsRepository = {
         return { inserted: 0, duplicates: duplicateCount, total: records.length };
       }
 
-      // 3. Batch insert in chunks of 100
+      // 3. Batch insert in chunks of 100 with row-by-row fallback on chunk error
       const CHUNK_SIZE = 100;
       let insertedCount = 0;
 
@@ -153,7 +160,18 @@ export const campaignsRepository = {
           .select('id');
 
         if (error) {
-          console.warn('[campaignsRepository.addToQueue chunk error]:', error.message);
+          console.warn('[campaignsRepository.addToQueue chunk error, retrying row-by-row]:', error.message);
+          for (const singleRow of chunk) {
+            const { data: singleData, error: singleErr } = await supabase
+              .from('campaign_queue')
+              .insert(singleRow)
+              .select('id');
+            if (!singleErr && singleData) {
+              insertedCount += singleData.length;
+            } else if (singleErr) {
+              console.warn('[campaignsRepository.addToQueue row error]:', singleRow.student_name, singleErr.message);
+            }
+          }
         } else {
           insertedCount += (data || []).length;
         }
@@ -171,31 +189,47 @@ export const campaignsRepository = {
   },
 
   /**
-   * Fetch queue items with optional filters
+   * Fetch all matching queue items with automatic pagination (never truncates at 50 or 1000 rows)
    */
-  async fetchQueue({ campaignId, organizationId, status, limit = 500, offset = 0 }) {
+  async fetchQueue({ campaignId, organizationId, status, limit = null, offset = 0 }) {
     const orgId = organizationId || store.activeOrgId;
     if (!orgId) return [];
 
     try {
-      let query = supabase
-        .from('campaign_queue')
-        .select('*')
-        .eq('organization_id', orgId);
+      const PAGE_SIZE = 1000;
+      const allRows = [];
+      let currentOffset = offset;
 
-      if (campaignId) query = query.eq('campaign_id', campaignId);
-      if (status && status !== 'all') query = query.eq('status', status);
+      while (true) {
+        const remaining = limit ? (limit - allRows.length) : PAGE_SIZE;
+        if (remaining <= 0) break;
+        const pageSize = Math.min(PAGE_SIZE, remaining);
 
-      const { data, error } = await query
-        .order('onboarding_date', { ascending: true, nullsFirst: false })
-        .order('student_name', { ascending: true })
-        .range(offset, offset + limit - 1);
+        let query = supabase
+          .from('campaign_queue')
+          .select('*')
+          .eq('organization_id', orgId);
 
-      if (error) {
-        console.warn('[campaignsRepository.fetchQueue error]:', error.message);
-        return [];
+        if (campaignId) query = query.eq('campaign_id', campaignId);
+        if (status && status !== 'all') query = query.eq('status', status);
+
+        const { data, error } = await query
+          .order('onboarding_date', { ascending: true, nullsFirst: false })
+          .order('student_name', { ascending: true })
+          .range(currentOffset, currentOffset + pageSize - 1);
+
+        if (error) {
+          console.warn('[campaignsRepository.fetchQueue error]:', error.message);
+          break;
+        }
+
+        const batch = data || [];
+        allRows.push(...batch);
+        if (batch.length < pageSize) break;
+        currentOffset += batch.length;
       }
-      return data || [];
+
+      return allRows;
     } catch (err) {
       console.warn('[campaignsRepository.fetchQueue error]:', err);
       return [];

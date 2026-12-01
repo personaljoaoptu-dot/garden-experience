@@ -1260,7 +1260,7 @@ function attachCampaignHandlers() {
       return;
     }
 
-    parsedPreviewResult = parseSpreadsheetText(rawText, { defaultUnit, contactStatusFilter });
+    parsedPreviewResult = parseSpreadsheetText(rawText, { defaultUnit, contactStatusFilter, allowPhoneFallback: true });
 
     const previewBox = document.getElementById('importPreviewBox');
     const summaryEl = document.getElementById('importPreviewSummary');
@@ -1269,6 +1269,15 @@ function attachCampaignHandlers() {
     if (!previewBox || !summaryEl || !tableBody) return;
 
     previewBox.style.display = 'block';
+
+    const skippedDetailsHtml = (parsedPreviewResult.invalidRows.length > 0)
+      ? `<details style="margin-top:0.4rem; font-size:0.73rem; color:var(--text-muted);">
+          <summary style="cursor:pointer; color:#f59e0b;">Ver ${parsedPreviewResult.invalidRows.length} linha(s) ignorada(s) por dados inválidos</summary>
+          <ul style="margin:0.35rem 0 0 1.1rem; padding:0; max-height:110px; overflow-y:auto;">
+            ${parsedPreviewResult.invalidRows.slice(0, 20).map(item => `<li><strong>${escapeHtml(item.row?.student_name || '(sem nome)')}</strong>: ${escapeHtml(item.reason)}</li>`).join('')}
+          </ul>
+        </details>`
+      : '';
 
     if (parsedPreviewResult.validRows.length === 0) {
       const reasonFilter = contactStatusFilter === 'pending'
@@ -1283,6 +1292,7 @@ function attachCampaignHandlers() {
           ${parsedPreviewResult.filteredOut.length > 0 ? `${parsedPreviewResult.filteredOut.length} ${reasonFilter}. ` : ''}
           ${parsedPreviewResult.invalidRows.length > 0 ? `${parsedPreviewResult.invalidRows.length} linha(s) com dados incompletos ou inválidos.` : ''}
         </div>
+        ${skippedDetailsHtml}
       `;
       tableBody.innerHTML = '<tr><td colspan="5" style="text-align:center; padding:1rem; color:var(--text-muted);">Nenhum dado válido para exibir.</td></tr>';
       document.getElementById('btnConfirmImport').disabled = true;
@@ -1292,12 +1302,13 @@ function attachCampaignHandlers() {
     document.getElementById('btnConfirmImport').disabled = false;
     summaryEl.innerHTML = `
       <div style="color:#10b981; font-weight:700;">
-        ✅ <strong>${parsedPreviewResult.validRows.length}</strong> alunos com contato pendente prontos para entrar na fila!
+        ✅ <strong>${parsedPreviewResult.validRows.length}</strong> alunos prontos para entrar na fila!
       </div>
       <div style="font-size:0.75rem; color:var(--text-muted); margin-top:0.25rem;">
         ${parsedPreviewResult.filteredOut.length > 0 ? `(${parsedPreviewResult.filteredOut.length} linhas ignoradas por já terem sido contactadas)` : ''}
         ${parsedPreviewResult.invalidRows.length > 0 ? `• (${parsedPreviewResult.invalidRows.length} linhas ignoradas por dados ausentes)` : ''}
       </div>
+      ${skippedDetailsHtml}
     `;
 
     // Render preview of first 5 items

@@ -108,12 +108,14 @@ export function parseSpreadsheetText(rawText, options = {}) {
     }
   }
 
+  const usedGeneratedEmails = new Set();
+
   dataRows.forEach((row, idx) => {
     // Skip empty rows
     if (row.every(c => !c)) return;
 
     // Smart row parser classifies values either by header positions or by cell content heuristics
-    const parsedRow = parseRowSmart(row, columnMap);
+    const parsedRow = parseRowSmart(row, columnMap, options, usedGeneratedEmails);
 
     const rowObj = {
       _rowIndex: idx + 1,
@@ -132,10 +134,11 @@ export function parseSpreadsheetText(rawText, options = {}) {
     // Filter by contact status
     if (rowObj.status_contact) {
       const normStatus = rowObj.status_contact.toUpperCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
-      const isDone = normStatus.includes('FEITO') || normStatus.includes('SIM') || normStatus === 'OK' || normStatus.includes('CONCLU');
+      const isNegated = /\b(NAO|SEM|PENDENTE|AGUARD)\b/.test(normStatus) || normStatus.includes('NAO ') || normStatus.includes('AGUARD');
+      const isDone = !isNegated && (normStatus.includes('FEITO') || normStatus === 'SIM' || normStatus === 'OK' || normStatus.includes('CONCLU') || normStatus.includes('REALIZADO'));
 
       if (filterMode === 'pending') {
-        // Only accept students where contact was NOT completed yet (AGUARDANDO, PENDENTE, etc.)
+        // Only accept students where contact was NOT completed yet (AGUARDANDO, NÃO FEITO, PENDENTE, etc.)
         if (isDone) {
           filteredOut.push({ row: rowObj, reason: `Status '${rowObj.status_contact}' (contato já realizado anteriormente)` });
           return;
@@ -149,8 +152,8 @@ export function parseSpreadsheetText(rawText, options = {}) {
       }
     }
 
-    // Validation
-    const nameValid = validateFullName(rowObj.student_name);
+    // Validation (relaxed name validation for admin spreadsheet imports so middle initials / Jr. / accents never drop real students)
+    const nameValid = validateSpreadsheetStudentName(rowObj.student_name);
     const emailValid = validateEmail(rowObj.student_email);
 
     if (!nameValid.valid) {
@@ -177,7 +180,33 @@ export function parseSpreadsheetText(rawText, options = {}) {
   };
 }
 
-function parseRowSmart(row, columnMap = null) {
+function validateSpreadsheetStudentName(name) {
+  if (!name || typeof name !== 'string') {
+    return { valid: false, error: 'Nome ausente.' };
+  }
+  const trimmed = name.trim();
+  if (trimmed.length < 2 || !/[A-Za-zÀ-ÖØ-öø-ÿ]{2,}/u.test(trimmed)) {
+    return { valid: false, error: 'Nome muito curto ou sem letras.' };
+  }
+  const norm = trimmed.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+  const exactBlocked = ['aluno', 'nome', 'cliente', 'teste', 'anonimo', 'sem nome', 'desconhecido', 'total', 'tabela_1', 'tabela 1'];
+  if (exactBlocked.includes(norm) || norm.startsWith('boas vindas')) {
+    return { valid: false, error: 'Linha de cabeçalho ou texto genérico.' };
+  }
+  return { valid: true };
+}
+
+function makeNameSlug(name) {
+  return String(name || '')
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/[^a-z0-9]+/g, '.')
+    .replace(/^\.+|\.+$/g, '')
+    .slice(0, 32);
+}
+
+function parseRowSmart(row, columnMap = null, options = {}, usedGeneratedEmails = new Set()) {
   let name = columnMap && columnMap.name !== -1 ? getColVal(row, columnMap.name) : '';
   let email = columnMap && columnMap.email !== -1 ? getColVal(row, columnMap.email) : '';
   let phone = columnMap && columnMap.phone !== -1 ? getColVal(row, columnMap.phone) : '';
@@ -208,26 +237,27 @@ function parseRowSmart(row, columnMap = null) {
 
     // Check if cell is contact status
     const u = val.toUpperCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
-    if (!contactStatus && (u.includes('AGUARD') || u.includes('FEITO') || u === 'SIM' || u === 'NAO' || u.includes('PEND'))) {
+    if (!contactStatus && (u.includes('AGUARD') || u.includes('FEITO') || u === 'SIM' || u === 'NAO' || u.includes('NAO REALIZ') || u.includes('PEND'))) {
       contactStatus = val;
       return;
     }
 
-    // Check if cell is phone: (XX) XXXXX-XXXX or 10-11 digits
+    // Check if cell is phone: (XX) XXXXX-XXXX, +55..., or 8-13 digits
     const digitsOnly = val.replace(/\D/g, '');
-    if (!phone && (digitsOnly.length === 10 || digitsOnly.length === 11) && (/^\(?\d{2}\)?\s*9?\d{4}-?\d{4}$/.test(val) || digitsOnly.length >= 10)) {
+    const looksLikePhoneChars = /^[\d\s()+-]+$/.test(val);
+    if (!phone && looksLikePhoneChars && ((digitsOnly.length >= 10 && digitsOnly.length <= 13) || (digitsOnly.length >= 8 && digitsOnly.length <= 9 && /[-()\s]/.test(val)))) {
       phone = val;
       return;
     }
 
-    // Check if cell is EVO ID: 3 to 7 digits
-    if (!evoId && /^\d{3,7}$/.test(val)) {
+    // Check if cell is EVO ID: 1 to 7 pure digits
+    if (!evoId && /^\d{1,7}$/.test(val)) {
       evoId = val;
       return;
     }
 
     // Check if cell is Plan
-    if (!plan && (u.includes('SEMESTRAL') || u.includes('MENSAL') || u.includes('ASSINATURA') || u.includes('ANUAL') || u.includes('TRIMESTRAL') || u.includes('GYMPASS') || u.includes('TOTALPASS'))) {
+    if (!plan && (u.includes('SEMESTRAL') || u.includes('MENSAL') || u.includes('ASSINATURA') || u.includes('ANUAL') || u.includes('TRIMESTRAL') || u.includes('GYMPASS') || u.includes('TOTALPASS') || u.includes('WELLHUB') || u.includes('DIARIA') || u.includes('EXPERIMENTAL'))) {
       plan = val;
       return;
     }
@@ -237,7 +267,7 @@ function parseRowSmart(row, columnMap = null) {
 
   // Name is first unassigned cell with 2+ words, or first cell
   if (!name) {
-    const nameCandidate = unassigned.find(u => u.val.includes(' ') && !/\d/.test(u.val)) || unassigned[0];
+    const nameCandidate = unassigned.find(u => u.val.includes(' ') && !/^\d+$/.test(u.val)) || unassigned[0];
     if (nameCandidate) {
       name = nameCandidate.val;
       const remIdx = unassigned.indexOf(nameCandidate);
@@ -253,13 +283,23 @@ function parseRowSmart(row, columnMap = null) {
     }
   }
 
-  // Auto-generate placeholder email ONLY if NO email column exists in the spreadsheet
+  // Auto-generate placeholder email when no email column exists OR allowPhoneFallback is enabled
   let _isGeneratedEmail = false;
   const hasEmailColumn = columnMap && columnMap.email !== -1;
-  if (!email && !hasEmailColumn && (phone || evoId)) {
+  const canGenerateFallback = Boolean(options.allowPhoneFallback) || !hasEmailColumn;
+  if (!email && canGenerateFallback && (phone || evoId || name)) {
     const cleanPhone = (phone || '').replace(/\D/g, '');
     const cleanId = (evoId || '').replace(/\D/g, '');
-    email = `aluno.${cleanPhone || cleanId}@gardengold.com.br`;
+    const slug = makeNameSlug(name);
+    let candidate = `aluno.${cleanPhone || cleanId || slug}@gardengold.com.br`;
+
+    // Prevent family members sharing the same phone in a single paste from colliding as duplicates
+    if (usedGeneratedEmails.has(candidate)) {
+      const disambiguator = cleanId || slug || String(usedGeneratedEmails.size + 1);
+      candidate = `aluno.${cleanPhone || 'id'}.${disambiguator}@gardengold.com.br`;
+    }
+    usedGeneratedEmails.add(candidate);
+    email = candidate;
     _isGeneratedEmail = true;
   }
 
@@ -316,9 +356,29 @@ function parseDate(dateStr) {
   // Handle DD/MM/YYYY
   const brMatch = dateStr.match(/^(\d{1,2})\/(\d{1,2})\/(\d{2,4})$/);
   if (brMatch) {
-    const [, d, m, y] = brMatch;
-    const fullYear = y.length === 2 ? `20${y}` : y;
-    return `${fullYear}-${m.padStart(2, '0')}-${d.padStart(2, '0')}`;
+    const [, dStr, mStr, yStr] = brMatch;
+    const day = Number(dStr);
+    const month = Number(mStr);
+    const year = Number(yStr.length === 2 ? `20${yStr}` : yStr);
+    if (month < 1 || month > 12 || day < 1 || day > 31) return null;
+    const check = new Date(year, month - 1, day);
+    if (check.getFullYear() !== year || check.getMonth() !== month - 1 || check.getDate() !== day) {
+      return null;
+    }
+    return `${String(year).padStart(4, '0')}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
+  }
+  // Handle ISO YYYY-MM-DD
+  const isoMatch = dateStr.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  if (isoMatch) {
+    const [, yStr, mStr, dStr] = isoMatch;
+    const year = Number(yStr);
+    const month = Number(mStr);
+    const day = Number(dStr);
+    const check = new Date(year, month - 1, day);
+    if (check.getFullYear() !== year || check.getMonth() !== month - 1 || check.getDate() !== day) {
+      return null;
+    }
+    return dateStr;
   }
   // Try direct date string
   const d = new Date(dateStr);

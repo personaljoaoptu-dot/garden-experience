@@ -200,4 +200,26 @@ describe('Campaigns & Spreadsheet Parser Suite', () => {
       'Sem Data'  // null always at bottom
     ]);
   });
+
+  it('10. Handles NAO FEITO status, middle initials, Jr., shared family phone, and invalid calendar dates without dropping rows', () => {
+    const rawTsv = [
+      'MARIA E SILVA\t1001\tMENSAL\tMOISES\t31/11/2026\t38999990001\tNÃO FEITO',
+      'CARLOS JR.\t1002\tANUAL\tCLECIA\t15/11/2026\t38999990001\tNÃO REALIZADO',
+      'ANA CLARA (KIDS)\t1003\tASSINATURA\tRAYSSA\t16/11/2026\t5538999990002\tAGUARDANDO',
+      'JA ATENDIDO SILVA\t1004\tMENSAL\tRAYSSA\t16/11/2026\t38999990003\tFEITO'
+    ].join('\n');
+
+    const result = parseSpreadsheetText(rawTsv, { contactStatusFilter: 'pending', allowPhoneFallback: true });
+
+    assert.strictEqual(result.validRows.length, 3);
+    assert.strictEqual(result.filteredOut.length, 1);
+    assert.strictEqual(result.invalidRows.length, 0);
+
+    // Invalid date 31/11/2026 becomes null instead of crashing Postgres
+    assert.strictEqual(result.validRows[0].onboarding_date, null);
+    assert.strictEqual(result.validRows[1].onboarding_date, '2026-11-15');
+
+    // Siblings sharing phone 38999990001 get distinct generated emails so both import
+    assert.notStrictEqual(result.validRows[0].student_email, result.validRows[1].student_email);
+  });
 });
