@@ -465,6 +465,15 @@ export function setupRealtimeSubscription(onRealtimeEvent) {
           }
         }
       )
+      .on(
+        'postgres_changes',
+        { event: '*', schema: 'public', table: 'campaign_queue', filter: `organization_id=eq.${orgId}` },
+        async (payload) => {
+          if (typeof onRealtimeEvent === 'function') {
+            onRealtimeEvent({ table: 'campaign_queue', eventType: payload.eventType, record: payload.new });
+          }
+        }
+      )
       .subscribe();
   } catch (err) {
     console.warn('[DataSync Realtime] Could not subscribe to realtime channel:', err);

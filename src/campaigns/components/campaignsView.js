@@ -5,6 +5,7 @@
  */
 
 import { store } from '../../app/app-state/store.js';
+import { supabase } from '../../core/supabase/client.js';
 import { escapeHtml } from '../../core/utils/sanitizer.js';
 import { showToast } from '../../shared/feedback/toast.js';
 import { validateEmail, validateFullName } from '../../core/utils/validators.js';
@@ -18,6 +19,9 @@ let currentFilter = 'all';
 let searchQuery = '';
 let isDispatching = false;
 let parsedPreviewResult = null;
+let campaignRealtimeChannel = null;
+let campaignPollingTimer = null;
+let isRefreshingData = false;
 
 export async function renderCampaignsView() {
   const container = document.getElementById('campaignsContainer');
@@ -39,15 +43,23 @@ export async function renderCampaignsView() {
     <div class="header-content" style="margin-bottom: 1.25rem;">
       <div style="display:flex; justify-content:space-between; align-items:flex-start; flex-wrap:wrap; gap:1rem;">
         <div>
-          <h2 style="font-size:1.45rem; font-weight:800; color:var(--text-title); margin:0; display:flex; align-items:center; gap:0.5rem;">
-            🚀 Campanhas & Disparos
+          <h2 style="font-size:1.45rem; font-weight:800; color:var(--text-title); margin:0; display:flex; align-items:center; gap:0.5rem; flex-wrap:wrap;">
+            <span>🚀 Campanhas & Disparos</span>
+            <span style="display:inline-flex; align-items:center; gap:0.35rem; font-size:0.75rem; color:#10b981; background:rgba(16,185,129,0.12); border:1px solid rgba(16,185,129,0.3); padding:0.18rem 0.6rem; border-radius:999px; font-weight:600;">
+              <span style="width:7px; height:7px; background:#10b981; border-radius:50%; box-shadow:0 0 8px #10b981; animation:pulse 2s infinite;"></span>
+              Tempo Real Ativo
+            </span>
           </h2>
           <p style="color:var(--text-muted); font-size:0.85rem; margin:0.35rem 0 0 0;">
             Gerencie sua lista de alunos diretamente no sistema ou importe do Google Sheets/Excel para disparar pesquisas NPS em lotes diários.
           </p>
         </div>
 
-        <div style="display:flex; gap:0.6rem; flex-wrap:wrap;">
+        <div style="display:flex; gap:0.6rem; flex-wrap:wrap; align-items:center;">
+          <button type="button" id="btnRefreshCampaignData" class="btn-outline-gold" style="padding:0.55rem 0.9rem; font-size:0.85rem; display:flex; align-items:center; gap:0.4rem; cursor:pointer;" title="Recarregar dados da fila em tempo real">
+            <span class="campaign-refresh-icon" style="display:inline-block; font-size:0.95rem;">🔄</span>
+            <span id="btnRefreshCampaignText">Atualizar</span>
+          </button>
           <button type="button" id="btnOpenAddManualModal" class="btn-primary-gold" style="padding:0.55rem 1rem; font-weight:700; font-size:0.85rem; display:flex; align-items:center; gap:0.4rem;">
             ➕ Novo Aluno
           </button>
@@ -460,6 +472,8 @@ export async function renderCampaignsView() {
 
   attachCampaignHandlers();
   initSpreadsheetGrid(5); // Start with 5 clean rows ready to type
+  setupCampaignRealtimeSubscription(orgId);
+  startCampaignPollingTimer();
 }
 
 function initSpreadsheetGrid(count = 5) {
@@ -637,6 +651,12 @@ function attachCampaignHandlers() {
   const modalImport = document.getElementById('modalImportStudents');
   const modalConfig = document.getElementById('modalCampaignConfig');
   const modalSingle = document.getElementById('modalAddSingleStudent');
+
+  // Manual Refresh Button
+  document.getElementById('btnRefreshCampaignData')?.addEventListener('click', async () => {
+    await refreshQueueDataOnly(false);
+    showToast('🔄 Lista e indicadores atualizados!', 'info');
+  });
 
   // Open / Close Single Student Modal
   document.getElementById('btnOpenAddManualModal')?.addEventListener('click', () => {
@@ -1327,4 +1347,147 @@ function filterAndRenderTable() {
   }
 
   tbody.innerHTML = renderQueueRows(filtered);
+}
+
+/**
+ * Real-time queue and KPI stats refresher
+ * Refreshes stats, KPIs, filter counts, and table rows without disrupting open modals or re-rendering whole screen
+ */
+export async function refreshQueueDataOnly(silent = false) {
+  if (isRefreshingData) return;
+  const container = document.getElementById('campaignsContainer');
+  if (!container) return;
+
+  try {
+    isRefreshingData = true;
+    const orgId = store.activeOrgId || store.getActiveOrg()?.id;
+    if (!orgId) return;
+
+    if (!activeCampaign) {
+      activeCampaign = await campaignsRepository.getOrCreateDefaultCampaign(orgId);
+    }
+    const campId = activeCampaign?.id;
+
+    const refreshIcon = document.querySelector('.campaign-refresh-icon');
+    if (refreshIcon) {
+      refreshIcon.style.animation = 'spin 0.8s linear infinite';
+    }
+
+    const [stats, freshQueue] = await Promise.all([
+      campaignsRepository.fetchQueueStats(orgId, campId),
+      campaignsRepository.fetchQueue({ organizationId: orgId, campaignId: campId })
+    ]);
+
+    queueItems = freshQueue || [];
+
+    // Smoothly update KPI metric cards
+    const elTotal = document.getElementById('kpiCampTotal');
+    if (elTotal) elTotal.textContent = stats.total;
+
+    const elPending = document.getElementById('kpiCampPending');
+    if (elPending) elPending.textContent = stats.pending;
+
+    const elSentToday = document.getElementById('kpiCampSentToday');
+    if (elSentToday) elSentToday.textContent = stats.sentToday;
+
+    const elSent = document.getElementById('kpiCampSent');
+    if (elSent) elSent.textContent = stats.totalDelivered || (stats.sent + stats.responded);
+
+    const elResponded = document.getElementById('kpiCampResponded');
+    if (elResponded) {
+      elResponded.textContent = stats.responded;
+      const convParent = elResponded.nextElementSibling;
+      if (convParent) {
+        const totalDelivered = stats.sent + stats.responded;
+        convParent.textContent = totalDelivered > 0 
+          ? `${Math.round((stats.responded / totalDelivered) * 100)}% conversão` 
+          : '0% conversão';
+      }
+    }
+
+    // Update batch dispatch button
+    const btnBatch = document.getElementById('btnDispatchBatch');
+    if (btnBatch && !isDispatching) {
+      btnBatch.disabled = stats.pending === 0;
+      btnBatch.textContent = `🚀 Disparar Lote Selecionado (${stats.pending} pendentes)`;
+    }
+
+    // Update filter tab badge counts
+    const tAll = document.getElementById('tabCountAll');
+    if (tAll) tAll.textContent = queueItems.length;
+
+    const tPend = document.getElementById('tabCountPending');
+    if (tPend) tPend.textContent = stats.pending;
+
+    const tSent = document.getElementById('tabCountSent');
+    if (tSent) tSent.textContent = stats.sent;
+
+    const tResp = document.getElementById('tabCountResponded');
+    if (tResp) tResp.textContent = stats.responded;
+
+    // Filter and update table rows without losing user search or current filter
+    filterAndRenderTable();
+  } catch (err) {
+    console.warn('[refreshQueueDataOnly error]:', err);
+  } finally {
+    isRefreshingData = false;
+    const refreshIcon = document.querySelector('.campaign-refresh-icon');
+    if (refreshIcon) {
+      setTimeout(() => {
+        refreshIcon.style.animation = '';
+      }, 400);
+    }
+  }
+}
+
+/**
+ * Setup Supabase Realtime channel subscription specifically for campaign_queue
+ */
+function setupCampaignRealtimeSubscription(orgId) {
+  if (!supabase || !store.isSupabaseConnected || !orgId) return;
+
+  if (campaignRealtimeChannel) {
+    try {
+      supabase.removeChannel(campaignRealtimeChannel);
+    } catch (_) {}
+    campaignRealtimeChannel = null;
+  }
+
+  try {
+    campaignRealtimeChannel = supabase
+      .channel(`campaign-queue-live-${orgId}`)
+      .on(
+        'postgres_changes',
+        { event: '*', schema: 'public', table: 'campaign_queue', filter: `organization_id=eq.${orgId}` },
+        async () => {
+          await refreshQueueDataOnly(true);
+        }
+      )
+      .on(
+        'postgres_changes',
+        { event: 'INSERT', schema: 'public', table: 'responses', filter: `organization_id=eq.${orgId}` },
+        async () => {
+          // Delay briefly so the db trigger fn_link_response_to_campaign_queue links to campaign_queue
+          setTimeout(() => refreshQueueDataOnly(true), 600);
+        }
+      )
+      .subscribe();
+  } catch (err) {
+    console.warn('[setupCampaignRealtimeSubscription error]:', err);
+  }
+}
+
+/**
+ * Start background fallback polling timer (every 8 seconds while view is active)
+ */
+function startCampaignPollingTimer() {
+  if (campaignPollingTimer) {
+    clearInterval(campaignPollingTimer);
+  }
+  campaignPollingTimer = setInterval(() => {
+    const container = document.getElementById('campaignsContainer');
+    if (container && container.offsetParent !== null) {
+      refreshQueueDataOnly(true);
+    }
+  }, 8000);
 }

@@ -26,7 +26,7 @@ import { renderReportsSummary } from '../../reports/components/reportsView.js';
 import { setupConfigTabs, renderConfigUnitsTable } from '../../settings/components/settingsView.js';
 import { setupTeamManagement, renderTeamTable, openEditUserModal } from '../../settings/components/teamManagementView.js';
 import { renderStudentEvolutionView } from '../../students/components/studentEvolutionView.js';
-import { renderCampaignsView } from '../../campaigns/components/campaignsView.js';
+import { renderCampaignsView, refreshQueueDataOnly } from '../../campaigns/components/campaignsView.js';
 import { setupQrCodeGenerator } from '../../qr/components/qrModal.js';
 import { showToast } from '../../shared/feedback/toast.js';
 import { showRealtimeDetractorBanner } from '../../followups/services/detractorAlertService.js';
@@ -185,6 +185,9 @@ function wireMainAppEvents() {
 
   setupRealtimeSubscription((evt) => {
     refreshAllViews();
+    if (evt?.table === 'campaign_queue' || evt?.table === 'responses') {
+      refreshQueueDataOnly(true);
+    }
     if (evt?.table === 'responses' && evt?.eventType === 'INSERT' && evt?.record) {
       const score = Number(evt.record.nps_score ?? evt.record.npsScore ?? 10);
       const meta = (evt.record.metadata && typeof evt.record.metadata === 'object') ? evt.record.metadata : {};
@@ -251,6 +254,11 @@ export async function refreshAllViews() {
   renderReportsSummary();
   renderConfigUnitsTable();
   renderTeamTable();
+
+  const campContainer = document.getElementById('campaignsContainer');
+  if (campContainer && campContainer.offsetParent !== null) {
+    refreshQueueDataOnly(true);
+  }
 
   // Update Header User Profile and Role Badge
   const nameEl = document.getElementById('headerUserName');
