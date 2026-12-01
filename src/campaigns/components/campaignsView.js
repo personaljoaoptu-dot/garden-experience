@@ -306,6 +306,83 @@ export async function renderCampaignsView() {
       </div>
     </div>
 
+    <!-- MODAL 1B: Editar Aluno da Fila -->
+    <div id="modalEditQueueStudent" class="modal-overlay" style="display:none; position:fixed; inset:0; background:rgba(0,0,0,0.85); z-index:9999; justify-content:center; align-items:center; padding:1rem; overflow-y:auto;">
+      <div class="card-bg" style="width:100%; max-width:580px; padding:1.5rem; border-radius:14px; border:1px solid var(--gold-primary); box-shadow:0 12px 36px rgba(0,0,0,0.7);">
+        <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:1rem; border-bottom:1px solid rgba(255,255,255,0.08); padding-bottom:0.75rem;">
+          <h3 style="font-size:1.15rem; font-weight:800; color:var(--gold-primary); margin:0;">
+            ✏️ Editar Dados do Aluno
+          </h3>
+          <button type="button" id="btnCloseEditModal" style="background:none; border:none; color:var(--text-muted); font-size:1.4rem; cursor:pointer;">✕</button>
+        </div>
+
+        <form id="formEditQueueStudent">
+          <input type="hidden" id="mEditItemId">
+
+          <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(220px, 1fr)); gap:0.75rem; margin-bottom:0.75rem;">
+            <div>
+              <label style="font-size:0.76rem; font-weight:600; color:var(--text-muted); display:block; margin-bottom:0.25rem;">Nome Completo do Aluno *</label>
+              <input type="text" id="mEditName" required class="text-input" placeholder="Ex: Carlos Henrique da Silva">
+            </div>
+            <div>
+              <label style="font-size:0.76rem; font-weight:600; color:var(--text-muted); display:block; margin-bottom:0.25rem;">E-mail do Aluno</label>
+              <input type="email" id="mEditEmail" class="text-input" placeholder="Ex: carlos@email.com (opcional se houver WhatsApp)">
+            </div>
+          </div>
+
+          <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(160px, 1fr)); gap:0.75rem; margin-bottom:0.75rem;">
+            <div>
+              <label style="font-size:0.76rem; font-weight:600; color:var(--text-muted); display:block; margin-bottom:0.25rem;">Telefone / WhatsApp</label>
+              <input type="text" id="mEditPhone" class="text-input" placeholder="Ex: (38) 99889-2366">
+            </div>
+            <div>
+              <label style="font-size:0.76rem; font-weight:600; color:var(--text-muted); display:block; margin-bottom:0.25rem;">Unidade da Academia *</label>
+              <select id="mEditUnit" class="text-input" required>
+                ${(store.UNITS || []).map(u => `<option value="${escapeHtml(u.name)}">${escapeHtml(u.name)}</option>`).join('')}
+              </select>
+            </div>
+            <div>
+              <label style="font-size:0.76rem; font-weight:600; color:var(--text-muted); display:block; margin-bottom:0.25rem;">ID do Aluno (EVO)</label>
+              <input type="text" id="mEditEvoId" class="text-input" placeholder="Ex: 7189">
+            </div>
+          </div>
+
+          <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(150px, 1fr)); gap:0.75rem; margin-bottom:1rem;">
+            <div>
+              <label style="font-size:0.76rem; font-weight:600; color:var(--text-muted); display:block; margin-bottom:0.25rem;">Instrutor / Responsável</label>
+              <input type="text" id="mEditInstructor" class="text-input" placeholder="Ex: Clécia">
+            </div>
+            <div>
+              <label style="font-size:0.76rem; font-weight:600; color:var(--text-muted); display:block; margin-bottom:0.25rem;">Plano</label>
+              <input type="text" id="mEditPlan" class="text-input" placeholder="Ex: Assinatura, Mensal...">
+            </div>
+            <div>
+              <label style="font-size:0.76rem; font-weight:600; color:var(--text-muted); display:block; margin-bottom:0.25rem;">Data Referência</label>
+              <input type="date" id="mEditDate" class="text-input">
+            </div>
+            <div>
+              <label style="font-size:0.76rem; font-weight:600; color:var(--text-muted); display:block; margin-bottom:0.25rem;">Status na Fila</label>
+              <select id="mEditStatus" class="text-input">
+                <option value="pending">⏳ Pendente</option>
+                <option value="sent">🚀 Enviado</option>
+                <option value="responded">✅ Respondido</option>
+                <option value="failed">⚠️ Falha</option>
+              </select>
+            </div>
+          </div>
+
+          <div style="display:flex; justify-content:flex-end; gap:0.5rem; border-top:1px solid rgba(255,255,255,0.08); padding-top:0.85rem; flex-wrap:wrap;">
+            <button type="button" id="btnCancelEditModal" class="btn-outline-gold btn-sm" style="padding:0.45rem 0.9rem;">
+              Cancelar
+            </button>
+            <button type="submit" id="btnSaveEditStudent" class="btn-primary-gold btn-sm" style="padding:0.45rem 1.25rem; font-weight:800; box-shadow:0 4px 14px rgba(212,175,55,0.3);">
+              💾 Salvar Alterações
+            </button>
+          </div>
+        </form>
+      </div>
+    </div>
+
     <!-- MODAL 2: Import Students & Interactive Spreadsheet Grid -->
     <div id="modalImportStudents" class="modal-overlay" style="display:none; position:fixed; inset:0; background:rgba(0,0,0,0.85); z-index:9999; justify-content:center; align-items:center; padding:1rem; overflow-y:auto;">
       <div class="card-bg" style="width:100%; max-width:980px; padding:1.5rem; border-radius:14px; border:1px solid var(--gold-primary); box-shadow:0 12px 36px rgba(0,0,0,0.7); max-height:92vh; overflow-y:auto;">
@@ -683,6 +760,9 @@ function renderQueueRows(items) {
           <button type="button" class="btn-whatsapp-queue-item btn-sm" data-id="${item.id}" style="padding:0.25rem 0.65rem; font-size:0.75rem; font-weight:700; margin-right:0.35rem; background:linear-gradient(135deg, #25D366, #128C7E); color:#ffffff; border:none; border-radius:6px; cursor:pointer; box-shadow:0 2px 8px rgba(37,211,102,0.25); display:inline-flex; align-items:center; gap:0.25rem;" title="Enviar pesquisa para este aluno via WhatsApp">
             💬 WhatsApp
           </button>
+          <button type="button" class="btn-edit-queue-item" data-id="${item.id}" style="background:none; border:none; color:var(--gold-primary); cursor:pointer; font-size:0.88rem; padding:0.2rem 0.35rem; margin-right:0.15rem;" title="Editar dados do aluno">
+            ✏️
+          </button>
           <button type="button" class="btn-delete-queue-item" data-id="${item.id}" style="background:none; border:none; color:#f87171; cursor:pointer; font-size:0.85rem; padding:0.2rem 0.35rem;" title="Remover da fila">
             🗑️
           </button>
@@ -696,11 +776,102 @@ function attachCampaignHandlers() {
   const modalImport = document.getElementById('modalImportStudents');
   const modalConfig = document.getElementById('modalCampaignConfig');
   const modalSingle = document.getElementById('modalAddSingleStudent');
+  const modalEdit = document.getElementById('modalEditQueueStudent');
 
   // Manual Refresh Button
   document.getElementById('btnRefreshCampaignData')?.addEventListener('click', async () => {
     await refreshQueueDataOnly(false);
     showToast('🔄 Lista e indicadores atualizados!', 'info');
+  });
+
+  // Close Edit Modal handlers
+  const closeEditModal = () => {
+    if (modalEdit) modalEdit.style.display = 'none';
+  };
+  document.getElementById('btnCloseEditModal')?.addEventListener('click', closeEditModal);
+  document.getElementById('btnCancelEditModal')?.addEventListener('click', closeEditModal);
+  modalEdit?.addEventListener('click', (e) => {
+    if (e.target === modalEdit) closeEditModal();
+  });
+
+  // Submit Edit Student Form
+  document.getElementById('formEditQueueStudent')?.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const itemId = document.getElementById('mEditItemId')?.value;
+    if (!itemId) return;
+
+    const name = document.getElementById('mEditName')?.value.trim();
+    let email = document.getElementById('mEditEmail')?.value.trim();
+    const phone = document.getElementById('mEditPhone')?.value.trim();
+    const unitName = document.getElementById('mEditUnit')?.value.trim();
+    const evoId = document.getElementById('mEditEvoId')?.value.trim();
+    const instructor = document.getElementById('mEditInstructor')?.value.trim();
+    const plan = document.getElementById('mEditPlan')?.value.trim();
+    const onbDate = document.getElementById('mEditDate')?.value || null;
+    const status = document.getElementById('mEditStatus')?.value || 'pending';
+
+    const nameVal = validateFullName(name);
+    if (!nameVal.valid) {
+      showToast(`⚠️ ${nameVal.error}`, 'warning');
+      document.getElementById('mEditName')?.focus();
+      return;
+    }
+
+    if (!email) {
+      const cleanPhone = (phone || '').replace(/\D/g, '');
+      const cleanId = (evoId || '').replace(/\D/g, '');
+      if (cleanPhone || cleanId) {
+        email = `aluno.${cleanPhone || cleanId}@gardengold.com.br`;
+      } else {
+        showToast('⚠️ Informe um e-mail ou telefone válido para o aluno.', 'warning');
+        document.getElementById('mEditEmail')?.focus();
+        return;
+      }
+    } else {
+      const emailVal = validateEmail(email);
+      if (!emailVal.valid) {
+        showToast('⚠️ Informe um e-mail válido.', 'warning');
+        document.getElementById('mEditEmail')?.focus();
+        return;
+      }
+    }
+
+    const saveBtn = document.getElementById('btnSaveEditStudent');
+    if (saveBtn) {
+      saveBtn.disabled = true;
+      saveBtn.textContent = '⏳ Salvando...';
+    }
+
+    try {
+      const matchedUnit = (store.UNITS || []).find(u => u.name === unitName);
+      const updated = await campaignsRepository.updateQueueItem(itemId, {
+        student_name: name,
+        student_email: email.toLowerCase(),
+        student_phone: phone || null,
+        unit_id: matchedUnit?.id || null,
+        unit_name: unitName || '',
+        external_evo_id: evoId || null,
+        instructor_name: instructor || null,
+        plan_name: plan || null,
+        onboarding_date: onbDate || null,
+        status,
+      });
+
+      if (!updated) {
+        throw new Error('Não foi possível salvar as alterações no banco de dados.');
+      }
+
+      showToast(`✅ Dados de ${name} atualizados com sucesso!`, 'success');
+      closeEditModal();
+      await refreshQueueDataOnly(false);
+    } catch (err) {
+      showToast(`⚠️ ${err.message || 'Erro ao atualizar dados do aluno.'}`, 'error');
+    } finally {
+      if (saveBtn) {
+        saveBtn.disabled = false;
+        saveBtn.textContent = '💾 Salvar Alterações';
+      }
+    }
   });
 
   // Open / Close Single Student Modal
@@ -1389,6 +1560,46 @@ function attachCampaignHandlers() {
         waBtn.disabled = false;
         waBtn.textContent = '💬 WhatsApp';
       }
+      return;
+    }
+
+    const editBtn = e.target.closest('.btn-edit-queue-item');
+    if (editBtn) {
+      const itemId = editBtn.getAttribute('data-id');
+      if (!itemId) return;
+      const targetItem = queueItems.find(it => String(it.id) === String(itemId));
+      if (!targetItem) return;
+
+      const setVal = (id, val) => {
+        const el = document.getElementById(id);
+        if (el) el.value = val ?? '';
+      };
+
+      setVal('mEditItemId', targetItem.id);
+      setVal('mEditName', targetItem.student_name || '');
+      setVal('mEditEmail', targetItem.student_email || '');
+      setVal('mEditPhone', targetItem.student_phone || '');
+      setVal('mEditEvoId', targetItem.external_evo_id || '');
+      setVal('mEditInstructor', targetItem.instructor_name || '');
+      setVal('mEditPlan', targetItem.plan_name || '');
+      setVal('mEditDate', targetItem.onboarding_date ? String(targetItem.onboarding_date).split('T')[0] : '');
+      setVal('mEditStatus', targetItem.status || 'pending');
+
+      const unitSelect = document.getElementById('mEditUnit');
+      if (unitSelect) {
+        const units = store.UNITS || [];
+        const matchedUnit = units.find(u => matchesCampaignUnit(targetItem, u.name, units));
+        const unitVal = matchedUnit ? matchedUnit.name : (targetItem.unit_name || '');
+        if (unitVal && !Array.from(unitSelect.options).some(opt => opt.value === unitVal)) {
+          const extraOpt = document.createElement('option');
+          extraOpt.value = unitVal;
+          extraOpt.textContent = unitVal;
+          unitSelect.appendChild(extraOpt);
+        }
+        if (unitVal) unitSelect.value = unitVal;
+      }
+
+      if (modalEdit) modalEdit.style.display = 'flex';
       return;
     }
 
