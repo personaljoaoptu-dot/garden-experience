@@ -364,11 +364,13 @@ export async function renderCampaignsView() {
               </select>
             </div>
 
-            <div style="display:flex; align-items:flex-end;">
-              <label style="display:flex; align-items:center; gap:0.45rem; cursor:pointer; font-size:0.8rem; color:var(--text-main);">
-                <input type="checkbox" id="chkFilterOnlyDone" checked style="accent-color:var(--gold-primary); width:16px; height:16px;">
-                <span>Apenas alunos com <strong>CONTATO = FEITO</strong></span>
-              </label>
+            <div>
+              <label style="font-size:0.78rem; font-weight:600; color:var(--text-muted); display:block; margin-bottom:0.3rem;">Filtro de Contato:</label>
+              <select id="selectImportContactFilter" class="text-input" style="padding:0.45rem 0.65rem; font-size:0.82rem; font-weight:600;">
+                <option value="pending" selected>⏳ Apenas Contato NÃO Realizado (AGUARDANDO / Pendente)</option>
+                <option value="all">📋 Todos os Alunos (Sem filtrar contato)</option>
+                <option value="done">✅ Apenas com Contato Concluído (FEITO)</option>
+              </select>
             </div>
           </div>
 
@@ -1034,14 +1036,14 @@ function attachCampaignHandlers() {
   document.getElementById('btnAnalyzeSpreadsheet')?.addEventListener('click', () => {
     const rawText = document.getElementById('txtImportSpreadsheet')?.value || '';
     const defaultUnit = document.getElementById('selectImportDefaultUnit')?.value || '';
-    const filterOnlyDone = document.getElementById('chkFilterOnlyDone')?.checked !== false;
+    const contactStatusFilter = document.getElementById('selectImportContactFilter')?.value || 'pending';
 
     if (!rawText.trim()) {
       showToast('⚠️ Cole o conteúdo copiado do Google Sheets antes de analisar.', 'warning');
       return;
     }
 
-    parsedPreviewResult = parseSpreadsheetText(rawText, { defaultUnit, filterOnlyDone });
+    parsedPreviewResult = parseSpreadsheetText(rawText, { defaultUnit, contactStatusFilter });
 
     const previewBox = document.getElementById('importPreviewBox');
     const summaryEl = document.getElementById('importPreviewSummary');
@@ -1052,12 +1054,17 @@ function attachCampaignHandlers() {
     previewBox.style.display = 'block';
 
     if (parsedPreviewResult.validRows.length === 0) {
+      const reasonFilter = contactStatusFilter === 'pending'
+        ? "linhas ignoradas por já estarem com status 'FEITO'"
+        : (contactStatusFilter === 'done' ? "linhas ignoradas por não estarem com status 'FEITO'" : 'linhas ignoradas');
+
       summaryEl.innerHTML = `
         <div style="color:#f87171; font-weight:700;">
           ⚠️ Nenhum aluno válido encontrado para importação.
         </div>
         <div style="font-size:0.75rem; color:var(--text-muted); margin-top:0.25rem;">
-          ${parsedPreviewResult.filteredOut.length} linha(s) ignoradas por não estarem com status 'FEITO', e ${parsedPreviewResult.invalidRows.length} linha(s) com e-mail/nome ausente ou inválido.
+          ${parsedPreviewResult.filteredOut.length > 0 ? `${parsedPreviewResult.filteredOut.length} ${reasonFilter}. ` : ''}
+          ${parsedPreviewResult.invalidRows.length > 0 ? `${parsedPreviewResult.invalidRows.length} linha(s) com dados incompletos ou inválidos.` : ''}
         </div>
       `;
       tableBody.innerHTML = '<tr><td colspan="5" style="text-align:center; padding:1rem; color:var(--text-muted);">Nenhum dado válido para exibir.</td></tr>';
@@ -1068,11 +1075,11 @@ function attachCampaignHandlers() {
     document.getElementById('btnConfirmImport').disabled = false;
     summaryEl.innerHTML = `
       <div style="color:#10b981; font-weight:700;">
-        ✅ <strong>${parsedPreviewResult.validRows.length}</strong> alunos prontos para serem adicionados à fila!
+        ✅ <strong>${parsedPreviewResult.validRows.length}</strong> alunos com contato pendente prontos para entrar na fila!
       </div>
       <div style="font-size:0.75rem; color:var(--text-muted); margin-top:0.25rem;">
-        ${parsedPreviewResult.filteredOut.length > 0 ? `(${parsedPreviewResult.filteredOut.length} linhas ignoradas por status 'AGUARDA')` : ''}
-        ${parsedPreviewResult.invalidRows.length > 0 ? `• (${parsedPreviewResult.invalidRows.length} linhas com e-mail ausente/inválido)` : ''}
+        ${parsedPreviewResult.filteredOut.length > 0 ? `(${parsedPreviewResult.filteredOut.length} linhas ignoradas por já terem sido contactadas)` : ''}
+        ${parsedPreviewResult.invalidRows.length > 0 ? `• (${parsedPreviewResult.invalidRows.length} linhas ignoradas por dados ausentes)` : ''}
       </div>
     `;
 
@@ -1081,10 +1088,13 @@ function attachCampaignHandlers() {
     tableBody.innerHTML = sample.map(r => `
       <tr style="border-bottom:1px solid rgba(255,255,255,0.05);">
         <td style="padding:0.4rem 0.6rem; font-weight:700; color:var(--text-title);">${escapeHtml(r.student_name)}</td>
-        <td style="padding:0.4rem 0.6rem; color:var(--gold-primary);">${escapeHtml(r.student_email)}</td>
+        <td style="padding:0.4rem 0.6rem; color:var(--gold-primary);">
+          ${escapeHtml(r.student_phone || r.student_email)}
+          ${r._isGeneratedEmail ? '<span style="font-size:0.68rem; color:#25D366; background:rgba(37,211,102,0.12); padding:0.1rem 0.35rem; border-radius:4px; margin-left:0.35rem; border:1px solid rgba(37,211,102,0.3);">WhatsApp</span>' : ''}
+        </td>
         <td style="padding:0.4rem 0.6rem; color:var(--text-muted);">${escapeHtml(r.unit_name || defaultUnit || '—')}</td>
         <td style="padding:0.4rem 0.6rem; color:var(--text-muted);">${escapeHtml(r.instructor_name || '—')}</td>
-        <td style="padding:0.4rem 0.6rem; color:#10b981;">FEITO</td>
+        <td style="padding:0.4rem 0.6rem; color:#d4af37; font-weight:600;">${escapeHtml(r.status_contact || 'AGUARDANDO')}</td>
       </tr>
     `).join('');
   });
