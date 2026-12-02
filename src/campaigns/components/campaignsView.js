@@ -32,14 +32,65 @@ function getUnitFilteredItems() {
   return queueItems.filter(item => matchesCampaignUnit(item, currentUnitFilter, units));
 }
 
+function getStatusFilteredItemsForUnitCounts() {
+  if (currentFilter === 'all') return queueItems;
+  return queueItems.filter(item => item.status === currentFilter);
+}
+
+function getShortUnitPillLabel(label) {
+  return String(label || '').replace(/^Garden\s+Gold\s+/i, '').trim() || label;
+}
+
+function getActiveStatusFilterLabel() {
+  if (currentFilter === 'sent') return 'Enviadas';
+  if (currentFilter === 'pending') return 'Pendentes';
+  if (currentFilter === 'responded') return 'Respondidas';
+  return 'Fila';
+}
+
 function renderUnitSelectOptionsHtml() {
-  const { totalCount, options } = buildCampaignUnitOptions(store.UNITS || [], queueItems);
+  const statusItems = getStatusFilteredItemsForUnitCounts();
+  const { totalCount, options } = buildCampaignUnitOptions(store.UNITS || [], statusItems);
   const allOpt = `<option value="all" ${currentUnitFilter === 'all' ? 'selected' : ''}>🏢 Todas as Unidades (${totalCount})</option>`;
   const unitOpts = options.map(opt => {
     const selected = opt.value === currentUnitFilter ? 'selected' : '';
     return `<option value="${escapeHtml(opt.value)}" ${selected}>🏢 ${escapeHtml(opt.label)} (${opt.count})</option>`;
   }).join('');
   return allOpt + unitOpts;
+}
+
+function renderUnitFilterPillsHtml() {
+  const statusItems = getStatusFilteredItemsForUnitCounts();
+  const { totalCount, options } = buildCampaignUnitOptions(store.UNITS || [], statusItems);
+  const contextLabel = getActiveStatusFilterLabel();
+
+  const pillStyle = (active) => active
+    ? 'padding:0.28rem 0.7rem; font-size:0.74rem; font-weight:700; border-radius:999px; cursor:pointer; border:1px solid var(--gold-primary); background:rgba(212,175,55,0.18); color:var(--gold-primary); transition:all 0.15s;'
+    : 'padding:0.28rem 0.7rem; font-size:0.74rem; font-weight:600; border-radius:999px; cursor:pointer; border:1px solid rgba(255,255,255,0.12); background:rgba(255,255,255,0.03); color:var(--text-muted); transition:all 0.15s;';
+
+  const allBtn = `
+    <button type="button" class="camp-unit-pill" data-unit="all" style="${pillStyle(currentUnitFilter === 'all')}">
+      🏢 Todas (${totalCount})
+    </button>
+  `;
+
+  const unitBtns = options.map(opt => {
+    const isActive = opt.value === currentUnitFilter;
+    const shortLabel = getShortUnitPillLabel(opt.label);
+    return `
+      <button type="button" class="camp-unit-pill" data-unit="${escapeHtml(opt.value)}" style="${pillStyle(isActive)}">
+        ${escapeHtml(shortLabel)} (${opt.count})
+      </button>
+    `;
+  }).join('');
+
+  return `
+    <span style="font-size:0.74rem; font-weight:600; color:var(--text-muted); margin-right:0.2rem; white-space:nowrap;">
+      🏢 Filtrar ${escapeHtml(contextLabel)} por Unidade:
+    </span>
+    ${allBtn}
+    ${unitBtns}
+  `;
 }
 
 export async function renderCampaignsView() {
@@ -211,6 +262,11 @@ export async function renderCampaignsView() {
             <input type="text" id="inputCampSearch" value="${escapeHtml(searchQuery)}" placeholder="Buscar por aluno, e-mail, instrutor, plano..." class="text-input" style="padding:0.4rem 0.8rem; font-size:0.8rem; border-radius:8px;">
           </div>
         </div>
+      </div>
+
+      <!-- Quick Unit Filter Bar (updates dynamically per active tab: Todas / Pendentes / Enviadas / Respondidas) -->
+      <div id="campUnitFilterPills" style="display:flex; align-items:center; flex-wrap:wrap; gap:0.45rem; padding:0.65rem 0.8rem; margin-bottom:0.9rem; background:rgba(0,0,0,0.22); border:1px solid rgba(255,255,255,0.06); border-radius:10px;">
+        ${renderUnitFilterPillsHtml()}
       </div>
 
       <!-- Queue Table -->
@@ -1487,8 +1543,18 @@ function attachCampaignHandlers() {
       document.querySelectorAll('#campFilterTabs button').forEach(b => b.classList.remove('active'));
       btn.classList.add('active');
       currentFilter = btn.getAttribute('data-filter') || 'all';
+      updateStatsUiForCurrentUnit();
       filterAndRenderTable();
     });
+  });
+
+  // Quick Unit Filter Pills (works inside Todas, Pendentes, Enviadas, Respondidas)
+  document.getElementById('campUnitFilterPills')?.addEventListener('click', (e) => {
+    const pill = e.target.closest('.camp-unit-pill');
+    if (!pill) return;
+    currentUnitFilter = pill.getAttribute('data-unit') || 'all';
+    updateStatsUiForCurrentUnit();
+    filterAndRenderTable();
   });
 
   // Unit Filter Selector
@@ -1696,6 +1762,12 @@ function updateStatsUiForCurrentUnit(allStatsOverride = null) {
   if (unitSelect) {
     unitSelect.innerHTML = renderUnitSelectOptionsHtml();
     unitSelect.value = currentUnitFilter;
+  }
+
+  // Refresh quick unit filter pills bar for the active tab (Todas / Pendentes / Enviadas / Respondidas)
+  const unitPillsBar = document.getElementById('campUnitFilterPills');
+  if (unitPillsBar) {
+    unitPillsBar.innerHTML = renderUnitFilterPillsHtml();
   }
 }
 
