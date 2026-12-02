@@ -2,6 +2,8 @@ import { supabase } from '../../core/supabase/client.js';
 import { store } from '../../app/app-state/store.js';
 import { getOrganizationEmailConfig, isDirectEmailConfigured, sendDirectCustomerEmail } from '../../followups/services/directEmailService.js';
 import { communicationRepository } from '../../communication/repositories/communicationRepository.js';
+import { campaignsRepository } from '../repositories/campaignsRepository.js';
+import { selectBatchForDispatch } from '../utils/campaignUnitFilter.js';
 
 export const campaignDispatchService = {
   /**
@@ -242,58 +244,22 @@ export const campaignDispatchService = {
     onProgress = null
   }) {
     const ctx = await this.getDispatchContext(organizationId, campaignId);
-    let queueItems = [];
 
-    if (balancedByUnit) {
-      // Balanced distribution: take up to perUnitCount from each distinct unit
-      const { data: allPending, error: pErr } = await supabase
-        .from('campaign_queue')
-        .select('*')
-        .eq('organization_id', ctx.orgId)
-        .eq('campaign_id', ctx.campaign.id)
-        .eq('status', 'pending')
-        .order('created_at', { ascending: true })
-        .limit(200);
+    // Fetch ALL pending items (paginated, ordered chronologically by onboarding_date ASC)
+    const allPending = await campaignsRepository.fetchQueue({
+      organizationId: ctx.orgId,
+      campaignId: ctx.campaign.id,
+      status: 'pending'
+    });
 
-      if (pErr) {
-        throw new Error(pErr.message || 'Erro ao carregar fila de disparo.');
-      }
-
-      if (allPending && allPending.length > 0) {
-        const byUnit = {};
-        allPending.forEach(it => {
-          const uKey = it.unit_name || 'Sem Unidade';
-          if (!byUnit[uKey]) byUnit[uKey] = [];
-          byUnit[uKey].push(it);
-        });
-
-        const selected = [];
-        const limitPerUnit = Number(perUnitCount) || 10;
-        Object.keys(byUnit).forEach(uKey => {
-          selected.push(...byUnit[uKey].slice(0, limitPerUnit));
-        });
-
-        queueItems = selected;
-      }
-    } else {
-      let query = supabase
-        .from('campaign_queue')
-        .select('*')
-        .eq('organization_id', ctx.orgId)
-        .eq('campaign_id', ctx.campaign.id)
-        .eq('status', 'pending')
-        .order('created_at', { ascending: true });
-
-      if (unitFilter && unitFilter !== 'all') {
-        query = query.ilike('unit_name', `%${unitFilter}%`);
-      }
-
-      const { data, error: qErr } = await query.limit(Number(batchSize) || 20);
-      if (qErr) {
-        throw new Error(qErr.message || 'Erro ao carregar fila de disparo.');
-      }
-      queueItems = data || [];
-    }
+    // Strictly select the oldest onboarding dates first so no overdue student is skipped
+    const queueItems = selectBatchForDispatch(allPending, {
+      balancedByUnit,
+      unitFilter,
+      batchSize,
+      perUnitCount,
+      unitsList: store.UNITS || []
+    });
 
     if (!queueItems || queueItems.length === 0) {
       return { sent: 0, failed: 0, errors: [], message: 'Nenhum aluno pendente na fila para o filtro selecionado.' };
@@ -313,6 +279,7 @@ export const campaignDispatchService = {
             current: i + 1,
             total: queueItems.length,
             studentName: item.student_name,
+            onboardingDate: item.onboarding_date || null,
             success: true,
           });
         }
@@ -324,6 +291,7 @@ export const campaignDispatchService = {
             current: i + 1,
             total: queueItems.length,
             studentName: item.student_name,
+            onboardingDate: item.onboarding_date || null,
             success: false,
             error: sendErr.message,
           });

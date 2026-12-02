@@ -1415,11 +1415,11 @@ function attachCampaignHandlers() {
     const isBalanced = mode === 'balanced';
     const unitFilter = (mode !== 'balanced' && mode !== 'all') ? mode : null;
 
-    let confirmMsg = `Deseja iniciar o disparo do lote equilibrado com até ${numInput} alunos por unidade?`;
+    let confirmMsg = `Deseja iniciar o disparo do lote equilibrado com até ${numInput} alunos por unidade (priorizando as datas mais antigas primeiro)?`;
     if (unitFilter) {
-      confirmMsg = `Deseja disparar até ${numInput} e-mails para alunos da unidade ${unitFilter}?`;
+      confirmMsg = `Deseja disparar até ${numInput} e-mails para alunos da unidade ${unitFilter} (priorizando as datas mais antigas primeiro)?`;
     } else if (mode === 'all') {
-      confirmMsg = `Deseja disparar até ${numInput} e-mails por ordem da fila?`;
+      confirmMsg = `Deseja disparar até ${numInput} e-mails em ordem cronológica (datas mais antigas primeiro)?`;
     }
 
     if (!confirm(confirmMsg)) {
@@ -1448,11 +1448,12 @@ function attachCampaignHandlers() {
         unitFilter,
         balancedByUnit: isBalanced,
         perUnitCount: numInput,
-        onProgress: ({ current, total, studentName, success }) => {
+        onProgress: ({ current, total, studentName, onboardingDate }) => {
           const pct = Math.round((current / total) * 100);
+          const dateLabel = onboardingDate ? ` [${String(onboardingDate).split('-').reverse().join('/')}]` : '';
           if (progressBar) progressBar.style.width = `${pct}%`;
           if (progressPercent) progressPercent.textContent = `${pct}%`;
-          if (progressStatus) progressStatus.textContent = `Enviando para ${studentName} (${current}/${total})...`;
+          if (progressStatus) progressStatus.textContent = `Enviando para ${studentName}${dateLabel} (${current}/${total})...`;
         }
       });
 

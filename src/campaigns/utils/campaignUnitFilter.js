@@ -201,3 +201,52 @@ export function sortQueueItemsByDate(items = [], direction = 'asc') {
     return (a?.student_name || '').localeCompare(b?.student_name || '', 'pt-BR');
   });
 }
+
+/**
+ * Selects the exact batch of pending items to dispatch, strictly prioritizing
+ * the oldest onboarding_date first so no overdue student is ever left behind.
+ * Undated rows always appear after all dated rows.
+ */
+export function selectBatchForDispatch(pendingItems = [], {
+  balancedByUnit = false,
+  unitFilter = null,
+  batchSize = 20,
+  perUnitCount = 10,
+  unitsList = []
+} = {}) {
+  const pendingOnly = (Array.isArray(pendingItems) ? pendingItems : [])
+    .filter(it => !it.status || it.status === 'pending');
+
+  if (pendingOnly.length === 0) return [];
+
+  if (balancedByUnit) {
+    // Group pending items by unit, sort each unit strictly oldest-date first,
+    // and pick up to perUnitCount oldest pending students per unit.
+    const byUnit = new Map();
+    pendingOnly.forEach(it => {
+      const uKey = (it.unit_name || '').trim() || 'Sem Unidade';
+      if (!byUnit.has(uKey)) byUnit.set(uKey, []);
+      byUnit.get(uKey).push(it);
+    });
+
+    const limitPerUnit = Math.max(1, Number(perUnitCount) || 10);
+    const selected = [];
+    const sortedUnitKeys = [...byUnit.keys()].sort((a, b) => a.localeCompare(b, 'pt-BR'));
+
+    sortedUnitKeys.forEach(uKey => {
+      const sortedUnitItems = sortQueueItemsByDate(byUnit.get(uKey), 'asc');
+      selected.push(...sortedUnitItems.slice(0, limitPerUnit));
+    });
+
+    return sortQueueItemsByDate(selected, 'asc');
+  }
+
+  let candidates = pendingOnly;
+  if (unitFilter && unitFilter !== 'all') {
+    candidates = candidates.filter(it => matchesCampaignUnit(it, unitFilter, unitsList));
+  }
+
+  const sortedCandidates = sortQueueItemsByDate(candidates, 'asc');
+  const maxCount = Math.max(1, Number(batchSize) || 20);
+  return sortedCandidates.slice(0, maxCount);
+}

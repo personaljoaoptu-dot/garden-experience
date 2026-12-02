@@ -1,7 +1,7 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert';
 import { parseSpreadsheetText } from '../src/campaigns/utils/spreadsheetParser.js';
-import { matchesCampaignUnit, buildCampaignUnitOptions, computeQueueStats, sortQueueItemsByDate } from '../src/campaigns/utils/campaignUnitFilter.js';
+import { matchesCampaignUnit, buildCampaignUnitOptions, computeQueueStats, sortQueueItemsByDate, selectBatchForDispatch } from '../src/campaigns/utils/campaignUnitFilter.js';
 
 describe('Campaigns & Spreadsheet Parser Suite', () => {
   it('1. Parses Google Sheets TSV format with headers from user screenshot', () => {
@@ -221,5 +221,38 @@ describe('Campaigns & Spreadsheet Parser Suite', () => {
 
     // Siblings sharing phone 38999990001 get distinct generated emails so both import
     assert.notStrictEqual(result.validRows[0].student_email, result.validRows[1].student_email);
+  });
+
+  it('11. selectBatchForDispatch strictly selects oldest onboarding dates first in balanced, single-unit, and general modes', () => {
+    const units = [
+      { id: 'u1', code: 'JOQUEI', name: 'Garden Gold Unidade 1 (Joquei)' },
+      { id: 'u2', code: 'BANDEIRANTES', name: 'Garden Gold Unidade 2 (Bandeirantes)' },
+      { id: 'u3', code: 'ALTO_CORREGO', name: 'Garden Gold Unidade 3 (Alto do Corrego)' }
+    ];
+
+    // Intentionally scrambled input order (as if returned from Postgres heap)
+    const pendingItems = [
+      { id: 'b-late', student_name: 'Bandeirantes 26/11', unit_name: 'Garden Gold Unidade 2 (Bandeirantes)', onboarding_date: '2026-11-26', status: 'pending' },
+      { id: 'b-mid', student_name: 'Bandeirantes 18/11', unit_name: 'Garden Gold Unidade 2 (Bandeirantes)', onboarding_date: '2026-11-18', status: 'pending' },
+      { id: 'b-old', student_name: 'Bandeirantes 12/11', unit_name: 'Garden Gold Unidade 2 (Bandeirantes)', onboarding_date: '2026-11-12', status: 'pending' },
+      { id: 'b-null', student_name: 'Bandeirantes Sem Data', unit_name: 'Garden Gold Unidade 2 (Bandeirantes)', onboarding_date: null, status: 'pending' },
+      { id: 'j-late', student_name: 'Joquei 27/11', unit_name: 'Garden Gold Unidade 1 (Joquei)', onboarding_date: '2026-11-27', status: 'pending' },
+      { id: 'j-old', student_name: 'Joquei 16/11', unit_name: 'Garden Gold Unidade 1 (Joquei)', onboarding_date: '2026-11-16', status: 'pending' },
+      { id: 'c-old', student_name: 'Corrego 12/11', unit_name: 'Garden Gold Unidade 3 (Alto do Corrego)', onboarding_date: '2026-11-12', status: 'pending' },
+      { id: 'c-late', student_name: 'Corrego 25/11', unit_name: 'Garden Gold Unidade 3 (Alto do Corrego)', onboarding_date: '2026-11-25', status: 'pending' },
+      { id: 'already-sent', student_name: 'Ja Enviado 01/11', unit_name: 'Garden Gold Unidade 1 (Joquei)', onboarding_date: '2026-11-01', status: 'sent' }
+    ];
+
+    // 1. Balanced mode (1 per unit): must pick 12/11 from Bandeirantes, 16/11 from Joquei, 12/11 from Corrego — NEVER 26/11 or 27/11
+    const balanced = selectBatchForDispatch(pendingItems, { balancedByUnit: true, perUnitCount: 1, unitsList: units });
+    assert.deepStrictEqual(balanced.map(i => i.id), ['b-old', 'c-old', 'j-old']);
+
+    // 2. Single unit mode with accent ("Alto do Córrego"): must pick 12/11 first
+    const onlyCorrego = selectBatchForDispatch(pendingItems, { balancedByUnit: false, unitFilter: 'Alto do Córrego', batchSize: 1, unitsList: units });
+    assert.deepStrictEqual(onlyCorrego.map(i => i.id), ['c-old']);
+
+    // 3. General mode (batchSize 3): must pick the 3 oldest pending dates across all units
+    const general = selectBatchForDispatch(pendingItems, { balancedByUnit: false, unitFilter: null, batchSize: 3, unitsList: units });
+    assert.deepStrictEqual(general.map(i => i.id), ['b-old', 'c-old', 'j-old']);
   });
 });
